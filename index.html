@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Khám phá</title>
+<meta name="theme-color" content="#E6E4DF" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1F2226" media="(prefers-color-scheme: dark)">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Khám phá">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="stylesheet" href="vendor/fonts/nunito.css">
+<style>
+:root{--bg:#E6E4DF;--floor:#CDC9C1;--btn:#fff;--tile:rgba(255,255,255,.4);--ink:#1d1f22;--hi:#FFB400;--sh:0 3px 12px rgba(0,0,0,.16);color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#1F2226;--floor:#131518;--btn:#33373D;--tile:rgba(255,255,255,.05);--ink:#F2F2F0;--sh:0 3px 12px rgba(0,0,0,.45);color-scheme:dark}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0}
+body{background:linear-gradient(180deg,var(--bg) 0%,var(--bg) 52%,var(--floor) 100%) fixed;color:var(--ink);font-family:Nunito,system-ui,sans-serif;overflow:hidden;overscroll-behavior:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:manipulation}
+[hidden]{display:none!important}
+button{font:inherit;color:inherit;border:0;background:none;padding:0;margin:0;cursor:pointer}
+button:focus-visible{outline:3px solid var(--hi);outline-offset:3px}
+.screen{position:fixed;inset:0}
+.top{top:max(16px,env(safe-area-inset-top))}.bottom{bottom:max(18px,env(safe-area-inset-bottom))}
+.left{left:max(16px,env(safe-area-inset-left))}.right{right:max(16px,env(safe-area-inset-right))}
+
+/* home: big tiles, no text */
+#home{display:grid;place-items:center;padding:max(24px,env(safe-area-inset-top)) max(24px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(24px,env(safe-area-inset-left))}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,min(42vw,420px)));gap:clamp(16px,4vw,40px)}
+.grid:has(>:only-child){grid-template-columns:minmax(0,min(82vw,600px))}
+.tile{aspect-ratio:4/3;border-radius:36px;background:var(--tile);box-shadow:var(--sh);display:grid;place-items:center;transition:transform .15s}
+.tile:active{transform:scale(.96)}
+.tile img{width:90%;height:auto;pointer-events:none;animation:float 3.4s ease-in-out infinite}
+.tile:nth-child(2) img{animation-delay:-.9s}.tile:nth-child(3) img{animation-delay:-1.8s}.tile:nth-child(4) img{animation-delay:-2.6s}
+@keyframes float{50%{transform:translateY(-12px)}}
+
+/* object screen */
+#stage{position:absolute;inset:0}
+#stage canvas{display:block;width:100%;height:100%;touch-action:none}
+.btn{position:absolute;width:60px;height:60px;border-radius:30px;background:var(--btn);box-shadow:var(--sh);display:grid;place-items:center;transition:background .2s}
+.btn svg{width:30px;height:30px}
+.flags{position:absolute;display:flex;gap:12px;align-items:center;height:60px}
+.flags button{width:58px;height:40px;border-radius:9px;overflow:hidden;opacity:.4;transform:scale(.88);transition:.2s;box-shadow:0 2px 8px rgba(0,0,0,.2)}
+.flags button[aria-pressed=true]{opacity:1;transform:none;box-shadow:0 0 0 3px var(--btn),0 0 0 6px var(--hi)}
+.flags svg{width:100%;height:100%;display:block}
+.tools{position:absolute;display:flex;gap:12px}
+.tools .btn{position:static}
+#xray[aria-pressed=true]{background:var(--hi);color:#1d1f22}
+#info{width:44px;height:44px;opacity:.55}
+#info svg{width:22px;height:22px}
+.credit{position:absolute;left:max(16px,env(safe-area-inset-left));bottom:calc(max(18px,env(safe-area-inset-bottom)) + 56px);max-width:min(380px,80vw);padding:12px 14px;border-radius:12px;background:var(--btn);box-shadow:var(--sh);font:600 13px/1.4 system-ui,sans-serif;display:none}
+.credit.show{display:block}
+.label{position:absolute;left:50%;bottom:calc(max(18px,env(safe-area-inset-bottom)) + 80px);transform:translate(-50%,20px) scale(.9);opacity:0;padding:14px 32px;border-radius:44px;background:var(--btn);box-shadow:0 6px 24px rgba(0,0,0,.2);font-weight:900;font-size:clamp(32px,6vw,52px);line-height:1.15;white-space:nowrap;pointer-events:none;transition:.25s}
+.label.show{opacity:1;transform:translate(-50%,0) scale(1)}
+.load{position:absolute;left:50%;top:50%;width:min(260px,60vw);height:10px;transform:translate(-50%,-50%);border-radius:5px;background:rgba(127,127,127,.25);overflow:hidden}
+.load i{display:block;height:100%;width:0;background:var(--hi);border-radius:5px;transition:width .2s}
+.load.err i{width:100%!important;background:#E01822}
+@media (prefers-reduced-motion:reduce){.tile img{animation:none}*,*::before,*::after{transition:none!important}}
+</style>
+<script type="importmap">
+{"imports":{"three":"./vendor/three/build/three.module.min.js","three/addons/":"./vendor/three/examples/jsm/"}}
+</script>
+<script type="module" src="js/app.js"></script>
+</head>
+<body>
+
+<main class="screen" id="home"><div class="grid" id="grid"></div></main>
+
+<section class="screen" id="obj" hidden>
+  <div id="stage"></div>
+  <div class="load" id="load"><i id="loadbar"></i></div>
+
+  <button class="btn top left" id="back" aria-label="Màn hình chính"><svg viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14 15 4.5 26 14"/><path d="M7.5 11.5V25h15V11.5"/><path d="M12.5 25v-7h5v7"/></svg></button>
+
+  <div class="flags top right" role="group" aria-label="Ngôn ngữ / Language">
+    <button id="fvi" aria-pressed="true" aria-label="Tiếng Việt"><svg viewBox="0 0 30 20"><rect width="30" height="20" fill="#DA251D"/><path fill="#FFCD00" d="M15 4.2l1.35 4.15h4.37l-3.54 2.57 1.35 4.16L15 12.5l-3.53 2.58 1.35-4.16-3.54-2.57h4.37z"/></svg></button>
+    <button id="fen" aria-pressed="false" aria-label="English"><svg viewBox="0 0 60 40"><clipPath id="ukclip"><rect width="60" height="40"/></clipPath><g clip-path="url(#ukclip)"><rect width="60" height="40" fill="#012169"/><path d="M0 0 60 40M60 0 0 40" stroke="#fff" stroke-width="8"/><path d="M0 0 60 40M60 0 0 40" stroke="#C8102E" stroke-width="3"/><path d="M30 0v40M0 20h60" stroke="#fff" stroke-width="12"/><path d="M30 0v40M0 20h60" stroke="#C8102E" stroke-width="7"/></g></svg></button>
+  </div>
+
+  <div class="tools bottom right">
+    <button class="btn" id="xray" aria-pressed="false" aria-label="Nhìn xuyên thấu"><svg viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M2 15s5-8 13-8 13 8 13 8-5 8-13 8S2 15 2 15Z"/><circle cx="15" cy="15" r="4.5"/><path d="M4 4 7 7M26 4l-3 3M4 26l3-3M26 26l-3-3"/></svg></button>
+    <button class="btn" id="fit" aria-label="Xem cả mô hình"><svg viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11V4h7M26 11V4h-7M4 19v7h7M26 19v7h-7"/></svg></button>
+  </div>
+
+  <button class="btn bottom left" id="info" aria-label="Nguồn mẫu 3D"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v6M12 7.2v.1"/></svg></button>
+  <div class="credit" id="credit"></div>
+
+  <div class="label" id="label" aria-live="polite"></div>
+</section>
+
+</body>
+</html>

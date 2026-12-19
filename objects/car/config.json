@@ -1,0 +1,21 @@
+{
+  "id": "car",
+  "name": {"vi": "Ô tô", "en": "Car"},
+  "model": "model.glb",
+  "credit": "Mẫu 3D “Car Concept” – Eric Chadwick, Darmstadt Graphics Group (CC BY 4.0), phát triển từ mẫu CC0 của Unity Fan. Nguồn: Khronos glTF Sample Assets.",
+  "parts": [
+    {"id": "mirror", "vi": "Gương chiếu hậu", "en": "Side mirror", "match": ["Mirror"], "unit": "Door([RL])"},
+    {"id": "steering", "vi": "Vô lăng", "en": "Steering wheel", "match": ["^InteriorSteering"]},
+    {"id": "seat", "vi": "Ghế ngồi", "en": "Seat", "match": ["^InteriorSeats"]},
+    {"id": "engine", "vi": "Động cơ", "en": "Engine", "match": ["^Engine"]},
+    {"id": "wheel", "vi": "Bánh xe", "en": "Wheel", "match": ["^Wheel"], "unit": "^(Wheel(?:Front|Rear)[LR])"},
+    {"id": "windshield", "vi": "Kính chắn gió", "en": "Windshield", "match": ["^BodyWindshield"]},
+    {"id": "headlight", "vi": "Đèn pha", "en": "Headlight", "match": ["^BodyHeadlights"]},
+    {"id": "taillight", "vi": "Đèn hậu", "en": "Taillight", "match": ["^BodyTaillights", "^BodyTurnsignals"]},
+    {"id": "door", "vi": "Cửa xe", "en": "Door", "match": ["^BodyDoor", "^InteriorDoor"], "unit": "Door([RL])"},
+    {"id": "body", "vi": "Thân xe", "en": "Car body", "match": ["^Body"]}
+  ],
+  "ignore": ["^Interior", "^Axles"],
+  "hide": ["License"],
+  "xray": {"ghost": ["body", "door", "windshield", "headlight", "taillight", "mirror"]}
+}
