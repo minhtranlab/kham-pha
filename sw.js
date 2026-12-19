@@ -62,7 +62,8 @@ self.addEventListener('fetch', e => {
       const hit = await mc.match(modelKey(path));
       if (hit) return hit;
       const res = await fetch(req);
-      if (res.status === 200 && res.type === 'basic') await mc.put(modelKey(path), res.clone());
+      // keep a copy in the background; the page gets the stream at once (its loading bar moves)
+      if (res.status === 200 && res.type === 'basic') e.waitUntil(mc.put(modelKey(path), res.clone()));
       return res;
     })());
     return;
