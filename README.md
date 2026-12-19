@@ -20,19 +20,28 @@ Compress a model: `npx @gltf-transform/cli dedup in.glb a.glb && npx @gltf-trans
 ## config.json
 ```json
 {"id":"car", "name":{"vi":"Ô tô","en":"Car"}, "model":"model.glb", "credit":"…",
+ "textures":{"License":"plate.png"},
  "parts":[{"id":"door","vi":"Cửa xe","en":"Door","match":["^BodyDoor"],"unit":"Door([RL])",
-           "action":{"type":"glow"},
-           "children":[{"id":"handle","vi":"Tay nắm cửa","en":"Door handle","match":["Handle"]}]},
+           "action":{"type":"open","axis":"y","hinge":{"z":"max","x":"outer"},"dir":"out","angle":60},
+           "children":[{"id":"handle","vi":"Tay nắm cửa","en":"Door handle","match":["Handle"]},
+                       {"id":"tire","vi":"Lốp xe","en":"Tire","material":["^Tire"]}]},
+          {"id":"pedal","vi":"Chân ga","en":"Accelerator pedal","match":["^Pedal"],
+           "action":{"type":"press","axis":"x","hinge":{"y":"max"},"dir":"+z","with":[{"units":"^wheel:"}]}},
           {"id":"head","vi":"Đầu","en":"Head","regions":[{"sphere":[0,1.2,0.4,0.3]},{"box":[x1,y1,z1,x2,y2,z2]}]}],
- "ignore":["^Interior"], "hide":["License"], "xray":{"ghost":["body","door"]},
+ "ignore":["^Interior"], "hide":["Logo"], "xray":{"ghost":["body","door"],"nodes":["^InteriorCage$"]},
  "view":{"dir":[1,0.42,1.15],"distance":0.8,"targetY":0.42}}
 ```
-- `match`: regexes on node names. From the tapped mesh upwards, the nearest named node decides: `hide` → `parts` in order (first wins) → `ignore` (not tappable).
-- `unit` (optional regex): splits a part into pieces that glow/zoom separately (each left/right door); capture group 1 = piece key.
-- `children`: second tap on the selected piece names the sub-piece (`match` or `regions`).
+- `match`: regexes on node names. From the tapped mesh upwards, the nearest named node decides: `hide` → `parts` in order (first wins) → `ignore` (not tappable, taps pass through it). `material`: regexes on the mesh's material name (for unnamed meshes).
+- `unit` (optional regex): splits a part into pieces that glow/zoom/move separately (each left/right door); capture group 1 = piece key, so unit keys look like `door:L`.
+- `children`: second tap on a sub-piece of the selected piece names it (glow only, no movement).
 - `regions`: tap zones in the model's own coordinates, for one-piece models (scans). Checked before `match`.
-- `action.type`: glow now; open, spin, blink, press, steer, swing, shake come in ticket #2 (they glow until then).
-- `xray.ghost`: part ids that turn see-through with the eye button. `view` is optional.
+- `action`: what the part does on the first tap (glow + zoom + name always happen). Types `open` `fold` `press` `swing` `spin` `steer` `shake` `lightOn` `blink`; pivots, axes and links are described at the top of `js/actions.js`. Every movement ends exactly at the start pose; a second tap while it moves does not restart it.
+- `dim` (on a part): its lights look off at rest (emissive × dim), so `lightOn` / `blink` are clearly visible.
+- `textures`: replace a material's colour texture with a file next to the model (made-up licence plate).
+- `xray.ghost`: part ids that turn see-through (one light ghost material) with the eye button; `xray.nodes`: more nodes to ghost. With x-ray on, a tap goes through ghosted parts to the first solid part behind. `view` is optional.
+
+## Offline
+`sw.js` precaches the app shell at install. Models are cached the first time the page requests them (cache-first, keyed by the model's own hash), so a model is downloaded once; the page waits (≤ 6 s) for the service worker to take control before requesting a model. `node tools/update-sw.mjs` rewrites the file list, model hashes and version.
 
 ## Tests
 `source "<…>/_cong-cu/pw-env.sh"` then `node tools/test.mjs [--url https://minhtranlab.github.io/kham-pha/] [--out folder]`.

@@ -7,11 +7,23 @@ import { initSpeech, say } from './speech.js';
 const OBJECTS = ['car'];
 
 const LANG_KEY = 'khampha.lang';
+const SW_WAIT_MS = 6000;
 const LABEL_MS = 4500;
 const $ = id => document.getElementById(id);
 const configs = new Map();
 let lang = readLang();
 let viewer = null, current = null, shown = null, hideTimer = 0, xray = false;
+
+// Offline: register the service worker first and, on the very first open, let it take control before
+// a model is requested – the model then goes through it once and is kept (no second download).
+const swReady = (() => {
+  if (!('serviceWorker' in navigator)) return Promise.resolve();
+  const sw = navigator.serviceWorker;
+  return sw.register('sw.js').then(() => sw.controller || new Promise(res => {
+    sw.addEventListener('controllerchange', res, { once: true });
+    setTimeout(res, SW_WAIT_MS); // never block the app for long
+  })).catch(() => {});
+})();
 
 function readLang() {
   try { return localStorage.getItem(LANG_KEY) === 'en' ? 'en' : 'vi'; } catch (e) { return 'vi'; }
@@ -79,6 +91,7 @@ async function openObject(id) {
     $('credit').textContent = cfg.credit || '';
     viewer ??= createViewer($('stage'), { onPick: show, onProgress: setProgress });
     viewer.setXray(xray);
+    await swReady;
     await viewer.open(id, `objects/${id}/`, cfg);
     if (current !== id) { if (!current) viewer.close(); return; }
     load.hidden = true;
@@ -129,4 +142,3 @@ route();
 
 window.KhamPha = { get viewer() { return viewer; } }; // for tools/test.mjs
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

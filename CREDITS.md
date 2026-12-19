@@ -4,7 +4,7 @@
 - **Car** (`objects/car/model.glb`): “Car Concept” by Eric Chadwick, Darmstadt Graphics Group, based on a CC0 model by Unity Fan.
   From Khronos glTF Sample Assets (https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept).
   Licence: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
-  Changes: compressed with gltf-transform (WebP textures ≤ 2048 px, meshopt geometry); the licence plate (Khronos logo) is hidden in the app.
+  Changes: compressed with gltf-transform (WebP textures ≤ 2048 px, meshopt geometry); the licence plate's Khronos-logo texture is replaced in the app by `objects/car/plate.png` (drawn for this app: plain plate, made-up number, no logo); the plate, head/tail/turn lights and parts move or light up in the app.
   `objects/car/thumb.png` and `icons/*.png` are renders of this model.
 
 ## Code and fonts

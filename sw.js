@@ -1,7 +1,9 @@
-// sw.js – offline: precache every file on first open, then serve cache-first.
-// The list and VERSION are rewritten by `node tools/update-sw.mjs` (VERSION = hash of all files),
-// so any change to any file gives a new cache and the old one is deleted.
-const VERSION = 'f38794272d';
+// sw.js – offline. The app shell (code, three.js, fonts, configs, pictures) is precached at install;
+// 3D models are NOT: the page's own request for a model goes through here once and is kept
+// (cache-first), so a model is downloaded only once and still works offline afterwards.
+// FILES, MODELS and VERSION are rewritten by `node tools/update-sw.mjs` (VERSION = hash of all
+// files): any change gives a new shell cache; a model is fetched again only if its own hash changed.
+const VERSION = '3e4a4da89f';
 const FILES = [
   './',
   'icons/icon-180.png',
@@ -14,7 +16,7 @@ const FILES = [
   'js/viewer.js',
   'manifest.webmanifest',
   'objects/car/config.json',
-  'objects/car/model.glb',
+  'objects/car/plate.png',
   'objects/car/thumb.png',
   'vendor/fonts/nunito-latin-900-normal.woff2',
   'vendor/fonts/nunito-vietnamese-900-normal.woff2',
@@ -26,21 +28,45 @@ const FILES = [
   'vendor/three/examples/jsm/loaders/GLTFLoader.js',
   'vendor/three/examples/jsm/utils/BufferGeometryUtils.js',
 ];
+const MODELS = {
+  'objects/car/model.glb': '29b1b17d94',
+};
 const CACHE = 'kham-pha-' + VERSION;
+const MODEL_CACHE = 'kham-pha-models';
+const scoped = p => new URL(p, self.registration.scope).href;
+const modelKey = p => scoped(p) + '?v=' + MODELS[p];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys()
-    .then(keys => Promise.all(keys.filter(k => k.startsWith('kham-pha-') && k !== CACHE).map(k => caches.delete(k))))
-    .then(() => self.clients.claim()));
+  e.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys.filter(k => k.startsWith('kham-pha-') && k !== CACHE && k !== MODEL_CACHE).map(k => caches.delete(k)));
+    const mc = await caches.open(MODEL_CACHE); // drop models whose file changed
+    const keep = new Set(Object.keys(MODELS).map(modelKey));
+    await Promise.all((await mc.keys()).filter(r => !keep.has(r.url)).map(r => mc.delete(r)));
+    await self.clients.claim();
+  })());
 });
 
 self.addEventListener('fetch', e => {
   const req = e.request;
-  if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
+  const url = new URL(req.url);
+  if (req.method !== 'GET' || url.origin !== location.origin) return;
+  const path = url.href.slice(self.registration.scope.length).split(/[?#]/)[0];
+  if (MODELS[path]) {
+    e.respondWith((async () => {
+      const mc = await caches.open(MODEL_CACHE);
+      const hit = await mc.match(modelKey(path));
+      if (hit) return hit;
+      const res = await fetch(req);
+      if (res.status === 200 && res.type === 'basic') await mc.put(modelKey(path), res.clone());
+      return res;
+    })());
+    return;
+  }
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);
     const hit = await cache.match(req, { ignoreSearch: true })

@@ -38,14 +38,26 @@ const out = await page.evaluate(async ({ b64, icons }) => {
     }
     return { l, t, w: r - l + 1, h: b - t + 1 };
   };
-  const { l, t, w, h } = bbox(2);   // model + its soft shadow
-  const car = bbox(200);            // the model alone (for icons)
-  const pad = Math.round(w * 0.03);
-  const W = 960, s = (W - 2 * pad) / w, H = Math.round(h * s + 2 * pad);
+  const sh = bbox(2);                // model + its soft shadow
+  const car = bbox(200);            // the model alone
+  // Tile picture: cropped close around the car (it fills ~94 % of the picture, the tile shows the
+  // picture at 96 % → car ≈ 90 % of the tile), keeping some shadow below; the shadow fades at the cut edges.
+  const pad = Math.round(car.w * 0.03);
+  const l = car.l - pad, t = car.t - pad, w = car.w + 2 * pad;
+  const below = Math.round(car.w * 0.07);
+  const h = Math.min(sh.t + sh.h, car.t + car.h + below) - t;
+  const W = 960, s = W / w, H = Math.round(h * s);
   const toB64 = async cv => { const blob = await cv.convertToBlob({ type: 'image/png' }); const a = new Uint8Array(await blob.arrayBuffer()); let str = ''; for (const v of a) str += String.fromCharCode(v); return btoa(str); };
   const th = new OffscreenCanvas(W, H), tx = th.getContext('2d');
   tx.imageSmoothingQuality = 'high';
-  tx.drawImage(img, l, t, w, h, pad, pad, w * s, h * s);
+  tx.drawImage(img, l, t, w, h, 0, 0, W, H);
+  tx.globalCompositeOperation = 'destination-in'; // soft edges: left, right and bottom
+  const fx = tx.createLinearGradient(0, 0, W, 0), e = pad * s / W;
+  fx.addColorStop(0, 'rgba(0,0,0,0)'); fx.addColorStop(e, '#000'); fx.addColorStop(1 - e, '#000'); fx.addColorStop(1, 'rgba(0,0,0,0)');
+  tx.fillStyle = fx; tx.fillRect(0, 0, W, H);
+  const fy = tx.createLinearGradient(0, 0, 0, H), b0 = (car.t + car.h - t) * s / H;
+  fy.addColorStop(0, '#000'); fy.addColorStop(Math.min(0.999, b0 + (1 - b0) * 0.2), '#000'); fy.addColorStop(1, 'rgba(0,0,0,0)');
+  tx.fillStyle = fy; tx.fillRect(0, 0, W, H);
   const res = { thumb: await toB64(th) };
   if (icons) {
     for (const n of [180, 192, 512]) {

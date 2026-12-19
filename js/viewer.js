@@ -6,12 +6,12 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { AMBER, startAction } from './actions.js';
+import { AMBER, glowLevel, createPlayer, rigFor, restOf, linkedUnits } from './actions.js';
 
 const TAP_PX = 8;            // a tap = pointer moved less than this …
 const TAP_MS = 500;          // … and was released within this time
 const FLY_MS = 750;
-const GHOST_OPACITY = 0.12;  // x-ray shell
+const GHOST_OPACITY = 0.1;   // x-ray shell: one light, even see-through material
 const GLASS_OPACITY = 0.35;  // transmission is too heavy for iPad: plain see-through glass instead
 const DEFAULT_VIEW = { dir: [1, 0.42, 1.15], distance: 0.8, targetY: 0.42 };
 
@@ -22,6 +22,7 @@ function compile(cfg) {
   const prep = p => ({
     ...p,
     re: regexes(p.match),
+    matRe: regexes(p.material), // optional: match on the mesh's material name instead
     unitRe: p.unit ? new RegExp(p.unit) : null,
     kids: (p.children || []).map(prep),
   });
@@ -30,6 +31,7 @@ function compile(cfg) {
     hide: regexes(cfg.hide),
     ignore: regexes(cfg.ignore),
     ghost: new Set(cfg.xray?.ghost || []),
+    ghostNodes: regexes(cfg.xray?.nodes), // more nodes that turn see-through (e.g. a shell hiding small parts)
     view: { ...DEFAULT_VIEW, ...cfg.view },
   };
 }
@@ -54,7 +56,9 @@ function classify(mesh, C, root) {
         const m = named(mesh, root, nm => part.unitRe.exec(nm) || undefined);
         if (m) unit = part.id + ':' + (m[1] ?? m[0]);
       }
-      const kid = named(mesh, root, nm => part.kids.find(k => k.re.some(r => r.test(nm))));
+      const mats = [].concat(mesh.material).map(m => m.name);
+      const kid = part.kids.find(k => k.matRe.some(r => mats.some(n => r.test(n))))
+        || named(mesh, root, nm => part.kids.find(k => k.re.some(r => r.test(nm))));
       return { part, unit, kid };
     }
     if (C.ignore.some(r => r.test(name))) return null;
@@ -94,15 +98,41 @@ function prepMaterial(mat) {
   return m;
 }
 
-function glow(objs, k) {
-  for (const o of objs) {
-    for (const m of [].concat(o.material)) {
-      if (o.userData.marker) { o.visible = k > 0; m.opacity = k * 0.6; continue; }
-      if (!m.emissive) continue;
-      if (k <= 0) { m.emissive.copy(m.userData.base.em); m.emissiveIntensity = m.userData.base.ei; }
-      else { m.emissive.setHex(AMBER); m.emissiveIntensity = k; }
-    }
+const WHITE = new THREE.Color(1, 1, 1);
+// k: amber selection glow (0 = none); light: {level, color} when the part is lit by an action.
+function emit(o, k, light) {
+  for (const m of [].concat(o.material)) {
+    if (o.userData.marker) { o.visible = k > 0; m.opacity = k * 0.6; continue; }
+    if (!m.emissive) continue;
+    const b = m.userData.base;
+    if (light && light.level > 0) {
+      m.emissive.copy(light.color || (b.em.getHex() ? b.em : WHITE));
+      m.emissiveIntensity = (b.full ?? b.ei ?? 1) * light.level;
+    } else if (k > 0) { m.emissive.setHex(AMBER); m.emissiveIntensity = k; }
+    else { m.emissive.copy(b.em); m.emissiveIntensity = b.ei; }
   }
+}
+
+function ghostMaterial() {
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4, metalness: 0, transparent: true, opacity: GHOST_OPACITY, depthWrite: false });
+  m.userData.base = { op: GHOST_OPACITY, tr: true, dw: false, em: new THREE.Color(0), ei: 1 };
+  return m;
+}
+
+// The nodes that move for a unit: from each mesh up, the highest node still belonging to the part
+// (a door moves as its whole door node, with what hangs on it; a mirror moves as its own meshes).
+function moveNodes(meshes, part, root) {
+  const set = new Set();
+  for (const m of meshes) {
+    let top = m;
+    for (let n = m.parent; n && n !== root; n = n.parent) {
+      if (!n.name) continue;
+      if (part.re.some(r => r.test(n.name))) top = n; else break;
+    }
+    set.add(top);
+  }
+  const has = n => { for (let p = n.parent; p; p = p.parent) if (set.has(p)) return true; return false; };
+  return [...set].filter(n => !has(n));
 }
 
 function softShadow(w, d) {
@@ -154,6 +184,8 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
   const loaded = new Map(); // id → Promise<object state>
   const ray = new THREE.Raycaster();
   let cur = null, sel = null, camAnim = null, xray = false;
+  // movement clock (ms); runs at `speed` × real time – tests slow it down to take pictures mid-movement
+  const clock = { t: 0, last: null, speed: 1 };
 
   function resize() {
     const w = wrap.clientWidth, h = wrap.clientHeight;
@@ -164,7 +196,7 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
   }
   new ResizeObserver(resize).observe(wrap);
 
-  function build(root, cfg) {
+  function build(root, cfg, base) {
     const C = compile(cfg);
     const o = { cfg, C, root, group: new THREE.Group(), meshes: [], units: new Map(), markers: new Map() };
     o.group.add(root);
@@ -184,12 +216,43 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
       if (info?.hide) { m.visible = false; return; }
       m.material = Array.isArray(m.material) ? m.material.map(prepMaterial) : prepMaterial(m.material);
       m.userData.info = info;
+      if (info?.part.dim != null) for (const mat of [].concat(m.material)) { // lights look off at rest
+        const b = mat.userData.base;
+        b.full = b.ei;
+        b.ei *= info.part.dim;
+        mat.emissiveIntensity = b.ei;
+      }
+      m.userData.ghost = (info && C.ghost.has(info.part.id)) || !!named(m, root, nm => C.ghostNodes.some(r => r.test(nm)) || undefined);
       o.meshes.push(m);
       if (info) {
         if (!o.units.has(info.unit)) o.units.set(info.unit, []);
         o.units.get(info.unit).push(m);
       }
     });
+    // units: what moves and how (rest poses and pivots are taken now, while everything is at rest)
+    o.center = new THREE.Vector3(0, o.size.y / 2, 0);
+    const find = re => o.meshes.filter(m => named(m, root, nm => re.test(nm) || undefined));
+    o.data = new Map();
+    for (const [key, meshes] of o.units) {
+      const part = meshes[0].userData.info.part;
+      const box = new THREE.Box3();
+      meshes.forEach(m => box.expandByObject(m));
+      const u = { part, meshes, box, center: box.getCenter(new THREE.Vector3()), nodes: moveNodes(meshes, part, root) };
+      u.nodes.forEach(restOf);
+      u.rig = rigFor(part.action, u, { root, center: o.center, find });
+      o.data.set(key, u);
+    }
+    o.player = createPlayer(o.data);
+    o.lit = new Set();
+    // textures replaced from files next to the model: {"<material name>": "file.png"}
+    for (const [name, file] of Object.entries(cfg.textures || {})) {
+      new THREE.TextureLoader().load(base + file, tex => {
+        tex.flipY = false;
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.anisotropy = 4;
+        for (const m of o.meshes) for (const mat of [].concat(m.material)) if (mat.name === name) { mat.map = tex; mat.needsUpdate = true; }
+      });
+    }
     for (const p of C.parts) {
       for (const item of [p, ...p.kids]) {
         if (!item.regions) continue;
@@ -204,7 +267,7 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
   function load(id, base, cfg) {
     if (!loaded.has(id)) {
       loaded.set(id, new Promise((resolve, reject) => loader.load(base + cfg.model,
-        g => resolve(build(g.scene, cfg)),
+        g => resolve(build(g.scene, cfg, base)),
         e => { if (e.total) onProgress(e.loaded / e.total); },
         reject)));
       loaded.get(id).catch(() => loaded.delete(id));
@@ -212,8 +275,8 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
     return loaded.get(id);
   }
 
-  function homeView(o) {
-    const v = o.C.view;
+  function homeView(o, dir) {
+    const v = dir ? { ...o.C.view, dir } : o.C.view;
     const t = new THREE.Vector3(0, o.size.y * v.targetY, 0);
     const vf = THREE.MathUtils.degToRad(cam.fov);
     const hf = 2 * Math.atan(Math.tan(vf / 2) * cam.aspect);
@@ -235,22 +298,19 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
     fly({ t: c, p: c.clone().addScaledVector(dir, dist) });
   }
 
+  // The selection only glows; movements run on their own (player) and end by themselves.
   function select(s) {
-    if (sel) { glow(sel.objs, 0); sel.action.stop(); }
     sel = s;
-    if (s) s.action = startAction(s.item.action, s.objs);
+    if (s) s.t0 = performance.now();
   }
 
   function setGhost(o, on) {
     for (const m of o.meshes) {
-      if (!o.C.ghost.has(m.userData.info?.part.id)) continue;
-      for (const mat of [].concat(m.material)) {
-        const b = mat.userData.base;
-        mat.transparent = on || b.tr;
-        mat.opacity = on ? Math.min(b.op, GHOST_OPACITY) : b.op;
-        mat.depthWrite = on ? false : b.dw;
-        mat.needsUpdate = true;
-      }
+      if (!m.userData.ghost) continue;
+      m.userData.solid ??= m.material;
+      m.userData.see ??= Array.isArray(m.material) ? m.material.map(ghostMaterial) : ghostMaterial();
+      const next = on ? m.userData.see : m.userData.solid;
+      if (m.material !== next) { emit(m, 0, null); m.material = next; o.lit.add(m); }
     }
   }
 
@@ -260,7 +320,7 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
     const p = cur.C.parts.find(p => inRegions(p.regions, local));
     if (p) return { part: p, unit: p.id, local };
     const i = h.object.userData.info;
-    return i ? { ...i, local } : null;
+    return i ? { ...i, local, ghost: h.object.userData.ghost } : null;
   }
 
   function hitAt(x, y) {
@@ -268,26 +328,36 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
     ray.setFromCamera(new THREE.Vector2((x - r.left) / r.width * 2 - 1, -(y - r.top) / r.height * 2 + 1), cam);
     const list = ray.intersectObjects(cur.meshes, false).filter(h => h.object.visible).map(hitInfo).filter(Boolean);
     // with x-ray on, look through the ghosted shell to the parts inside
-    return (xray && list.find(i => !cur.C.ghost.has(i.part.id))) || list[0] || null;
+    return (xray && list.find(i => !i.ghost)) || list[0] || null;
   }
 
+  let lastTap = null; // for tests
   function pick(x, y) {
     if (!cur) return;
     const hit = hitAt(x, y);
+    lastTap = { x, y, unit: hit?.unit ?? null };
     if (!hit) { select(null); onPick(null); fly(homeView(cur)); return; }
-    if (sel && sel.unit === hit.unit) { // second tap: a sub-piece of the selected part?
+    const objs = cur.units.get(hit.unit) || cur.markers.get(hit.part) || [];
+    if (sel && sel.unit === hit.unit) {
+      // second tap on the selected unit: its sub-piece, if the tap is on one (glow + name, no movement)
       const kid = hit.part.kids.find(k => inRegions(k.regions, hit.local)) || hit.kid;
       if (kid) {
-        const objs = cur.markers.get(kid) || cur.units.get(hit.unit).filter(m => m.userData.info.kid === kid);
-        select({ unit: hit.unit, item: kid, objs });
+        select({ unit: hit.unit, item: kid, objs: cur.markers.get(kid) || objs.filter(m => m.userData.info.kid === kid) });
         onPick(kid);
         return;
       }
+      // the unit itself again: name again; the movement restarts only once the last one has ended
+      select({ unit: hit.unit, item: hit.part, objs });
+      onPick(hit.part);
+      if (!cur.player.busy(hit.unit)) cur.player.play(hit.unit, clock.t);
+      return;
     }
-    const objs = cur.units.get(hit.unit) || cur.markers.get(hit.part) || [];
     select({ unit: hit.unit, item: hit.part, objs });
     onPick(hit.part);
-    if (objs.length) flyTo(objs);
+    if (!cur.player.busy(hit.unit)) cur.player.play(hit.unit, clock.t);
+    // frame the part together with what moves with it (pedal + wheels, steering wheel + front wheels)
+    const linked = linkedUnits(hit.part.action, hit.unit, cur.units.keys()).flatMap(k => cur.units.get(k));
+    if (objs.length) flyTo([...objs, ...linked]);
   }
 
   let down = null;
@@ -306,7 +376,18 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
       cam.position.lerpVectors(camAnim.fp, camAnim.p, k);
       if (k >= 1) camAnim = null;
     }
-    if (sel) glow(sel.objs, sel.action.update(now));
+    if (cur) {
+      if (clock.last != null) clock.t += (now - clock.last) * clock.speed;
+      clock.last = now;
+      const lights = cur.player.tick(clock.t);
+      cur.lights = lights;
+      const k = sel ? glowLevel((now - sel.t0) / 1000) : 0;
+      const on = new Set([...(sel?.objs || []), ...lights.keys()]);
+      for (const m of cur.lit) if (!on.has(m)) emit(m, 0, null);
+      const glowing = new Set(sel?.objs || []);
+      for (const m of on) emit(m, glowing.has(m) ? k : 0, lights.get(m));
+      cur.lit = on;
+    }
     ctr.update();
     renderer.render(scene, cam);
   }
@@ -335,6 +416,11 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
     },
     close() {
       select(null);
+      if (cur) {
+        cur.player.stopAll();
+        for (const m of cur.lit) emit(m, 0, null);
+        cur.lit = new Set();
+      }
       renderer.setAnimationLoop(null);
     },
     setXray(on) {
@@ -347,7 +433,24 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
       onPick(null);
       fly(homeView(cur));
     },
+    // Test helpers: movements still running; largest distance of a movable node from its rest pose;
+    // what every mesh was classified as (name → part[/child] or null).
+    moving() { return cur ? cur.player.count() : 0; },
+    speed(k) { clock.speed = k; },
+    lastTap() { return lastTap; },
+    at(x, y) { const h = cur && hitAt(x, y); return h ? h.unit + (h.kid ? '/' + h.kid.id : '') : null; },
+    look(dir) { if (!cur) return; camAnim = null; const h = homeView(cur, dir); cam.position.copy(h.p); ctr.target.copy(h.t); ctr.update(); },
+    selected() { return sel ? { unit: sel.unit, id: sel.item.id } : null; },
+    lights() { return cur?.lights ? [...cur.lights].filter(([, l]) => l.level > 0).map(([m]) => m.name) : []; },
+    restError() {
+      if (!cur) return 0;
+      return cur.player.restError([...cur.data.values()].flatMap(u => u.nodes));
+    },
+    parts() {
+      return cur ? cur.meshes.map(m => [m.name, m.userData.info ? m.userData.info.part.id + (m.userData.info.kid ? '/' + m.userData.info.kid.id : '') + ' ' + m.userData.info.unit : null, !!m.userData.ghost]) : [];
+    },
     // Test helper: a screen point where a tap hits part `id` (and its sub-piece `kid`), or null.
+    // `id` may also be a unit key ("wheel:WheelFrontL") to aim at one piece only.
     // probe(null) = a point where a tap hits nothing (empty space).
     probe(id, kid) {
       if (!cur) return null;
@@ -362,17 +465,22 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
       const objs = [...cur.units].filter(([k]) => k === id || k.startsWith(id + ':')).flatMap(([, v]) => v)
         .filter(m => !kid || m.userData.info.kid?.id === kid);
       const pts = [];
-      const per = Math.max(4, Math.ceil(48 / Math.max(1, objs.length))); // ~48 tries in all: raycasts are slow
+      const per = Math.max(4, Math.ceil(96 / Math.max(1, objs.length))); // ~96 tries in all: raycasts are slow
       for (const m of objs) {
         const n = m.geometry.attributes.position.count, step = Math.max(1, Math.floor(n / per));
-        for (let i = Math.floor(step / 2); i < n; i += step) pts.push(m.localToWorld(m.getVertexPosition(i, new THREE.Vector3())));
+        const mid = new THREE.Box3().setFromObject(m).getCenter(new THREE.Vector3());
+        for (let i = Math.floor(step / 2); i < n; i += step) {
+          const v = m.localToWorld(m.getVertexPosition(i, new THREE.Vector3()));
+          pts.push(v.clone().lerp(mid, 0.5), v); // halfway to the middle first: vertices often sit on an edge
+        }
       }
-      for (const p of pts) {
-        const s = p.clone().project(cam);
-        if (Math.abs(s.x) > 0.95 || Math.abs(s.y) > 0.95) continue;
-        const x = r.left + (s.x + 1) / 2 * r.width, y = r.top + (1 - s.y) / 2 * r.height;
+      const ok = h => h && (h.part.id === id || h.unit === id) && (!kid || h.kid?.id === kid);
+      const scr = pts.map(p => p.clone().project(cam)).filter(s => Math.abs(s.x) <= 0.95 && Math.abs(s.y) <= 0.95)
+        .map(s => [r.left + (s.x + 1) / 2 * r.width, r.top + (1 - s.y) / 2 * r.height]);
+      // not on an edge: the part must also be hit a few px around the point (3 px, or 1 px for thin parts)
+      for (const d of [3, 1]) for (const [x, y] of scr) {
         const h = hitAt(x, y);
-        if (h?.part.id === id && (!kid || h.kid?.id === kid)) return { x, y };
+        if (ok(h) && [[d, 0], [-d, 0], [0, d], [0, -d]].every(([dx, dy]) => ok(hitAt(x + dx, y + dy)))) return { x, y, unit: h.unit };
       }
       return null;
     },
