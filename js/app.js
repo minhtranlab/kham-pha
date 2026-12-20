@@ -25,6 +25,19 @@ const swReady = (() => {
   })).catch(() => {});
 })();
 
+// After the first screen has shown: ask the service worker to cache every model in the background
+// (one at a time), so all objects work offline later. Once per page load.
+let prefetched = false;
+function cacheAllModels() {
+  if (prefetched || !('serviceWorker' in navigator)) return;
+  prefetched = true;
+  swReady.then(() => setTimeout(() => {
+    const sw = navigator.serviceWorker.controller;
+    if (sw) sw.postMessage('cache-models');
+    else navigator.serviceWorker.ready.then(r => r.active?.postMessage('cache-models'));
+  }, 1500));
+}
+
 function readLang() {
   try { return localStorage.getItem(LANG_KEY) === 'en' ? 'en' : 'vi'; } catch (e) { return 'vi'; }
 }
@@ -77,6 +90,7 @@ function showHome() {
   $('credit').classList.remove('show');
   $('obj').hidden = true;
   $('home').hidden = false;
+  cacheAllModels();
 }
 
 async function openObject(id) {
@@ -101,6 +115,7 @@ async function openObject(id) {
     if (current !== id) { if (!current) viewer.close(); return; }
     load.hidden = true;
     document.body.dataset.ready = id; // used by the tests in tools/
+    cacheAllModels(); // opened straight on an object: the others are cached after it has shown
   } catch (e) {
     load.classList.add('err');
   }

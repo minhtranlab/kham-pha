@@ -1,14 +1,18 @@
-// sw.js – offline. The app shell (code, three.js, fonts, configs, pictures) is precached at install;
-// 3D models are NOT: the page's own request for a model goes through here once and is kept
-// (cache-first), so a model is downloaded only once and still works offline afterwards.
+// sw.js – offline. The app shell (code, three.js, fonts, configs, pictures) is precached at install.
+// 3D models are cached cache-first, each downloaded only once: when the page asks for one (opening an
+// object: the page gets the stream at once, so its loading bar moves) or, after the home screen has shown,
+// all of them one after the other in the background (message "cache-models"), so the whole app works
+// offline after the first open on wifi. A model already being downloaded is never fetched a second time.
 // FILES, MODELS and VERSION are rewritten by `node tools/update-sw.mjs` (VERSION = hash of all
 // files): any change gives a new shell cache; a model is fetched again only if its own hash changed.
-const VERSION = 'b1b7ecca72';
+const VERSION = '2407865776';
 const FILES = [
   './',
   'icons/icon-180.png',
   'icons/icon-192.png',
   'icons/icon-512.png',
+  'icons/icon-maskable-192.png',
+  'icons/icon-maskable-512.png',
   'index.html',
   'js/actions.js',
   'js/app.js',
@@ -37,6 +41,23 @@ const CACHE = 'kham-pha-' + VERSION;
 const MODEL_CACHE = 'kham-pha-models';
 const scoped = p => new URL(p, self.registration.scope).href;
 const modelKey = p => scoped(p) + '?v=' + MODELS[p];
+const loading = new Map(); // model path → promise: the download running now (page or background)
+
+// Background: every model not cached yet, one at a time.
+async function cacheModels() {
+  const mc = await caches.open(MODEL_CACHE);
+  for (const p of Object.keys(MODELS)) {
+    try {
+      if (await mc.match(modelKey(p))) continue;
+      if (!loading.has(p)) {
+        const job = fetch(scoped(p), { cache: 'no-cache' }).then(res => (res.ok ? mc.put(modelKey(p), res) : null)).finally(() => loading.delete(p));
+        loading.set(p, job);
+      }
+      await loading.get(p);
+    } catch (e) { /* offline or failed: tried again at the next open */ }
+  }
+}
+self.addEventListener('message', e => { if (e.data === 'cache-models') e.waitUntil(cacheModels()); });
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
@@ -63,9 +84,18 @@ self.addEventListener('fetch', e => {
       const mc = await caches.open(MODEL_CACHE);
       const hit = await mc.match(modelKey(path));
       if (hit) return hit;
+      if (loading.has(path)) { // the background download of this model is running: wait for it
+        await loading.get(path).catch(() => {});
+        const done = await mc.match(modelKey(path));
+        if (done) return done;
+      }
       const res = await fetch(req);
       // keep a copy in the background; the page gets the stream at once (its loading bar moves)
-      if (res.status === 200 && res.type === 'basic') e.waitUntil(mc.put(modelKey(path), res.clone()));
+      if (res.status === 200 && res.type === 'basic') {
+        const job = mc.put(modelKey(path), res.clone()).finally(() => loading.delete(path));
+        loading.set(path, job);
+        e.waitUntil(job);
+      }
       return res;
     })());
     return;

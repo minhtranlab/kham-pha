@@ -496,6 +496,33 @@ if (run('offline')) {
   await context.close();
 }
 
+// 7. background caching: after only the home screen, every model is cached; then offline, every object opens --
+if (run('prefetch')) {
+  const { context, page } = await newPage();
+  await page.goto(BASE + '#home');
+  await page.waitForFunction(() => [...document.querySelectorAll('.tile img')].every(i => i.complete && i.naturalWidth > 0));
+  const models = await page.evaluate(async () => [...(await (await fetch('sw.js')).text()).match(/const MODELS = \{([\s\S]*?)\};/)[1].matchAll(/'([^']+\.glb)'/g)].map(m => m[1]));
+  const t0 = Date.now();
+  let got = [];
+  while (Date.now() - t0 < 240000) {
+    got = await page.evaluate(async () => (await (await caches.open('kham-pha-models')).keys()).map(r => r.url.split('/').slice(-3).join('/').split('?')[0]));
+    if (models.every(m => got.includes(m))) break;
+    await sleep(1000);
+  }
+  results.prefetch = { models, cached: got, ms: Date.now() - t0 };
+  check('home only: all models cached in the background', models.length > 1 && models.every(m => got.includes(m)), `${got.length}/${models.length} in ${Date.now() - t0} ms`);
+  await context.setOffline(true);
+  for (const id of OBJECTS) {
+    await page.goto(BASE + '#' + id);
+    const ok = await page.waitForSelector(`body[data-ready="${id}"]`, { timeout: 60000 }).then(() => true, () => false);
+    await sleep(800);
+    await shot(page, `prefetch-offline-${id}`, 'jpeg');
+    check(`offline (never opened online): ${id} opens`, ok);
+    await page.goto(BASE + '#home');
+  }
+  await context.close();
+}
+
 const errs = results.errors.filter(e => !/GL Driver Message|GPU stall/.test(e));
 check('zero console errors', errs.length === 0, errs.slice(0, 3).join(' | '));
 results.ok = results.checks.every(c => c.ok);
