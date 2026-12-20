@@ -490,8 +490,8 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
       return u ? [...u.nodes, ...(u.rig?.nodes || [])].map(n => +ang(n).toFixed(4)) : null;
     },
     units() { return cur ? [...cur.units.keys()] : []; },
-    // highlight state of the meshes of the selection: [mesh name, overlay visible, overlay opacity]
-    glow() { return sel ? sel.objs.map(m => [m.name, !!m.userData.hl?.visible, +(m.userData.hl?.material.opacity || 0).toFixed(2)]) : []; },
+    // highlight state of the meshes of the selection: [mesh name, amber overlay visible, overlay opacity]
+    glow() { return sel ? sel.objs.map(m => [m.name, !!m.userData.hl?.visible && m.userData.hl.material.color.getHex() === AMBER, +(m.userData.hl?.material.opacity || 0).toFixed(2)]) : []; },
     // look at the object from direction dir (from below too); dist × the home distance
     lookFrom(dir, dist = 1) { if (!cur) return; camAnim = null; const h = homeView(cur, dir); cam.position.copy(h.t).addScaledVector(h.p.clone().sub(h.t), dist); ctr.target.copy(h.t); ctr.update(); },
     speed(k) { clock.speed = k; },

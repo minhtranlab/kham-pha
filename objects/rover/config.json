@@ -1,0 +1,55 @@
+{
+  "id": "rover",
+  "name": {"vi": "Xe tự hành sao Hỏa", "en": "Mars rover"},
+  "model": "model.glb",
+  "credit": "Mẫu 3D xe tự hành Perseverance và trực thăng Ingenuity: NASA/JPL-Caltech (NASA 3D Resources).",
+  "parts": [
+    {"id": "wheel", "vi": "Bánh xe", "en": "Wheel", "match": ["^wheel_[LR][FMB]$"],
+     "action": {"type": "spin", "axis": "x", "pivot": "node", "turns": 1, "duration": 2.4}},
+    {"id": "suspension", "vi": "Chân đỡ bánh", "en": "Suspension", "match": ["^suspension$"],
+     "action": {"type": "bounce", "amp": 0.02, "times": 2, "duration": 1.8}},
+    {"id": "head", "vi": "Đầu camera", "en": "Camera head", "say": {"vi": "Đầu ca mê ra"}, "match": ["^head$", "^(lens|Mastcam_Z_cams|NavCams|microphones001)$"],
+     "action": {"type": "turn", "axis": "y", "local": true, "pivot": "node", "angle": 50, "times": 1, "duration": 3, "delay": 3,
+                "with": [{"units": "^mast$", "action": {"type": "clip", "clips": "^(CylinderAction|bottomAction|topAction|Cylinder\\.002Action|probeMastAction)$", "from": 0, "to": 3, "hold": 3.6, "speed": 1.2}}]},
+     "children": [
+       {"id": "colorcams", "vi": "Mắt chụp màu", "en": "Color cameras", "match": ["^Mastcam_Z_cams$"]},
+       {"id": "navcams", "vi": "Mắt nhìn xa", "en": "Navigation cameras", "match": ["^NavCams$"]}
+     ]},
+    {"id": "mast", "vi": "Cột camera", "en": "Camera mast", "next": "head", "say": {"vi": "Cột ca mê ra"}, "match": ["^(Cylinder|bottom|bottom00[123]|top|Cylinder00[12]|probe001|base)$"],
+     "action": {"type": "clip", "clips": "^(CylinderAction|bottomAction|topAction|Cylinder\\.002Action|probeMastAction)$", "from": 0, "to": 3, "hold": 2, "speed": 1}},
+    {"id": "turret", "vi": "Đầu cánh tay", "en": "Arm turret", "match": ["^turret_obj$", "^(turret_obj00\\d|turret_parts|cover_0[23]|hinge)$"],
+     "action": {"type": "turn", "axis": "y", "local": true, "pivot": "node", "angle": 60, "times": 1, "duration": 3},
+     "children": [
+       {"id": "drill", "vi": "Mũi khoan", "en": "Drill", "match": ["^corring_drill$"]},
+       {"id": "pixl", "vi": "Máy soi đá", "en": "Rock scanner", "match": ["^PIXL$", "^PIXL_cover_01$"]},
+       {"id": "watson", "vi": "Máy ảnh gần", "en": "Close-up camera", "match": ["^WATSON$"]}
+     ]},
+    {"id": "arm", "vi": "Cánh tay robot", "en": "Robotic arm", "next": "turret", "match": ["^arm(00[1-4])?$", "^arm_cable_etc$"],
+     "action": {"type": "clip", "clips": "^(arm\\.00[234]Action|armAction|turret_objAction|turret_cam_cover_01|turret\\.001Action\\.001|hingeAction)$", "from": 3.6, "to": 20.6, "back": false, "speed": 2.2}},
+    {"id": "power", "vi": "Nguồn điện", "en": "Power source", "match": ["^rtg$"],
+     "action": {"type": "pulse", "color": "#ff8a2a", "boost": 1, "times": 3, "period": 1.1}},
+    {"id": "bigantenna", "vi": "Ăng-ten lớn", "en": "Big antenna", "say": {"vi": "Ăng ten lớn"}, "match": ["^antenna_hg$"],
+     "action": {"type": "open", "axis": "x", "dir": "+y", "angle": 40, "up": 1, "hold": 1.2, "down": 1}},
+    {"id": "smallantenna", "vi": "Ăng-ten nhỏ", "en": "Small antenna", "say": {"vi": "Ăng ten nhỏ"}, "match": ["^antenna_(uhf|lg)$"],
+     "action": {"type": "turn", "axis": "z", "angle": 8, "times": 3, "duration": 1.8}},
+    {"id": "hazcams", "vi": "Mắt nhìn đường", "en": "Hazard cameras", "match": ["^hazcams_(front|rear)(_cover.*|_wiring)?$"],
+     "action": {"type": "group", "duration": 3.2, "sub": [
+       {"nodes": "^hazcams_front_cover$", "type": "open", "axis": "x", "hinge": {"y": "max"}, "dir": "+z", "angle": 90, "up": 0.8, "hold": 1.6, "down": 0.8},
+       {"nodes": "^hazcams_rear_cover_[lr]$", "type": "open", "axis": "x", "hinge": {"y": "max"}, "dir": "-z", "angle": 90, "up": 0.8, "hold": 1.6, "down": 0.8}
+     ]}},
+    {"id": "samplebox", "vi": "Hộp đựng đá", "en": "Sample box", "match": ["^lab$"]},
+    {"id": "body", "vi": "Thân xe", "en": "Rover body", "match": ["^Body(00[23])?$", "^Body_Parts(001)?$", "^(Name_Chips|calibration_target.*|box|part_01|RIMFAX|pan_end_cover|Up_Look_Camera|Down_Look_Camera|arm_0[12].*|microphones|probe)$"]},
+    {"id": "helicopter", "vi": "Trực thăng", "en": "Helicopter", "match": ["^Ingenuity$", "^(bus|cams|leg_0[1-4]|parts_0[12]|rotors_0[12]|solar_panel)$"],
+     "action": {"type": "lift", "amp": 0.2, "up": 1.3, "hold": 1.2, "down": 1.5, "sub": [
+       {"nodes": "^rotors_01$", "type": "spin", "axis": "y", "pivot": "node", "turns": 14, "duration": 4},
+       {"nodes": "^rotors_02$", "type": "spin", "axis": "y", "pivot": "node", "turns": -14, "duration": 4}
+     ]},
+     "children": [
+       {"id": "rotors", "vi": "Cánh quạt", "en": "Rotor blades", "match": ["^rotors_0[12]$"]},
+       {"id": "solar", "vi": "Tấm pin mặt trời", "en": "Solar panel", "match": ["^solar_panel$"]},
+       {"id": "legs", "vi": "Chân", "en": "Legs", "match": ["^leg_0[1-4]$"]},
+       {"id": "cams", "vi": "Camera", "en": "Camera", "say": {"vi": "ca mê ra"}, "match": ["^cams$"]}
+     ]}
+  ],
+  "view": {"dir": [1, 0.5, 1.2], "distance": 0.85, "targetY": 0.4}
+}

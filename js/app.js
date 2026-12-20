@@ -4,7 +4,7 @@ import { initSpeech, say } from './speech.js';
 
 // Objects on the home screen, in order. A new object = folder objects/<id>/ + its id here
 // (then run `node tools/update-sw.mjs` so it is cached for offline use).
-const OBJECTS = ['car'];
+const OBJECTS = ['car', 'rover'];
 
 const LANG_KEY = 'khampha.lang';
 const SW_WAIT_MS = 6000;

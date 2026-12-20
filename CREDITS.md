@@ -7,6 +7,15 @@
   Changes: compressed with gltf-transform (WebP textures ≤ 2048 px, meshopt geometry); the licence plate's Khronos-logo texture is removed from the file and replaced by a plate drawn for this app (`tools/car-plate.png`: plain plate, made-up number, no logo); the front wheels are turned straight; head/tail/turn lights and parts move or light up in the app.
   `objects/car/thumb.png` and `icons/*.png` are renders of this model.
 
+- **Mars rover** (`objects/rover/model.glb`): “Mars 2020 Perseverance Rover” and “Ingenuity Mars Helicopter” 3D models,
+  credit **NASA/JPL-Caltech**, from NASA 3D Resources (https://science.nasa.gov/3d-resources/mars-2020-perseverance-rover/,
+  https://science.nasa.gov/3d-resources/ingenuity-mars-helicopter/, https://github.com/nasa/NASA-3D-Resources).
+  NASA material is not copyrighted in the US; its use here does not mean NASA endorses this app.
+  Changes (`tools/build-rover.mjs`): both models in one file, Ingenuity on the ground beside the rover (real size), the six fused
+  wheels split into six pieces, only the NASA animations the app plays kept (mast, arm), Draco → meshopt, WebP textures.
+  The rover's own paint carries the NASA insignia, the JPL logo and the name “Perseverance”, as on the real rover; no logo was added.
+  `objects/rover/thumb.png` is a render of this model.
+
 ## Code and fonts
 - **three.js** r169 (`vendor/three/`), MIT licence – see `vendor/three/LICENSE`.
 - **Nunito** 900 (`vendor/fonts/`, via @fontsource/nunito 5.3.1), SIL Open Font License 1.1 – see `vendor/fonts/OFL.txt`.
