@@ -3,7 +3,7 @@
 // (cache-first), so a model is downloaded only once and still works offline afterwards.
 // FILES, MODELS and VERSION are rewritten by `node tools/update-sw.mjs` (VERSION = hash of all
 // files): any change gives a new shell cache; a model is fetched again only if its own hash changed.
-const VERSION = '3e4a4da89f';
+const VERSION = '0e6a87d305';
 const FILES = [
   './',
   'icons/icon-180.png',
@@ -16,7 +16,6 @@ const FILES = [
   'js/viewer.js',
   'manifest.webmanifest',
   'objects/car/config.json',
-  'objects/car/plate.png',
   'objects/car/thumb.png',
   'vendor/fonts/nunito-latin-900-normal.woff2',
   'vendor/fonts/nunito-vietnamese-900-normal.woff2',
@@ -29,7 +28,7 @@ const FILES = [
   'vendor/three/examples/jsm/utils/BufferGeometryUtils.js',
 ];
 const MODELS = {
-  'objects/car/model.glb': '29b1b17d94',
+  'objects/car/model.glb': '0c236f6dc7',
 };
 const CACHE = 'kham-pha-' + VERSION;
 const MODEL_CACHE = 'kham-pha-models';

@@ -11,14 +11,30 @@
 //   fold  {… same, angle:60, up:0.5, hold:0.8, down:0.5}                mirror folds in and back
 //   press {… same, angle:14, up:0.3, hold:1.2, down:0.4}                pedal tilts down and up
 //   swing {axis, at|hinge, dir, angle:70, times:2, duration:2.6}        wiper sweeps back and forth
-//   spin  {axis:"thin", toward, turns:3, duration:2.2}                  wheel turns on its own axle
+//   spin  {axis:"thin", toward, turns:3, duration:2.2}                  wheel turns on its own axle (whole turns)
 //   steer {axis, ref, toward, angle:90, duration:2.6, wheels:"<unit regex>", wheelAngle:20, wheelAxis:"y"}
+//                                       turns left, then right, then exactly straight again (wheels too)
+//   turn  {axis, angle:30, times:1, duration:2.4}                        turns one way, the other way, back
 //   shake {amp:0.004, duration:1.1}                                     small vibration
+//   bounce {amp:0.02, axis:"y", times:2, duration:1.6}                  moves up/down (shift) and back
+//   lift  {amp:0.2, axis:"y", up:1.2, hold:1, down:1.4}                  rises (shift), waits, comes down
 //   lightOn {boost:1.5, color, duration:3}                              lights on: boost × the model's own glow
 //   blink {boost:1.5, color, times:4, period:0.6}                       blinks n times
+//   pulse {color:"#ff9a3c", boost:1, times:3, period:1}                 soft glow that swells and fades n times
+//   clip  {clips:"<regex on clip names>", from:0, to, hold:1, speed:1, back:true}  plays the model's own
+//                                       animation from → to, waits, plays it back to `from` (back:false = once,
+//                                       for a clip that itself returns); blends in/out from the rest pose
+//                                       (blend:0.4 s), so it always ends exactly at rest
+//   group {}                            nothing itself: only its "sub" movements play
 //   (a part's "dim": 0…1 makes its lights look off at rest, so switching on is clearly visible)
 //   glow (or none): amber glow only.
 // Any action may have "with":[{"units":"<regex on unit keys>"}]: those units play their own action too.
+// "pivot":"node" – each moved node turns about the origin of its own unit node (a wheel's hub);
+// "skip":"<regex>" – the action moves the children of the unit's node except those matching (a brake
+// caliper does not roll); "local":true – axis letters are the unit node's own axes (a camera head's pan axis);
+// "delay": seconds before it starts; "with":[{"units", "action":{…}, "delay"}] – a linked unit plays this
+// action instead of its own; "sub":[{"nodes":"<regex on node names>", …action}] – more movements on other
+// nodes of the object, played together with this one (rotor blades spinning while a helicopter lifts).
 //
 // Geometry fields (model coordinates = the glTF scene's own coordinates):
 //   axis:  "x" | "y" | "z" | [x,y,z] | "thin" (the unit's thinnest direction, e.g. a wheel's axle)
@@ -33,6 +49,9 @@ import * as THREE from 'three';
 
 export const AMBER = 0xffb400;
 
+// Does this action move something (or light up)? Parts that do need no amber glow.
+export const moves = a => !!(a && a.type && a.type !== 'glow');
+
 // Amber pulse for 1.6 s, then a steady soft glow while the part stays selected.
 export function glowLevel(t) {
   return t < 1.6 ? 0.45 + 0.35 * Math.sin(t * 8) : 0.4;
@@ -42,6 +61,9 @@ const ease = x => (x <= 0 ? 0 : x >= 1 ? 1 : 0.5 - 0.5 * Math.cos(Math.PI * x));
 // 0 → 1 in `up` s, stays 1 for `hold` s, back to 0 in `down` s.
 const envelope = (t, up, hold, down) => (t < up ? ease(t / up) : t < up + hold ? 1 : 1 - ease((t - up - hold) / down));
 const back = (t, d, times = 1) => (1 - Math.cos(2 * Math.PI * times * Math.min(1, t / d))) / 2; // 0 → 1 → 0, `times` times
+// 0 → +1 → −1 → 0 (`times` times), smooth at both ends: left, right, straight again
+const WAVE_MAX = 0.7698; // max of sin(2πx)·sin(πx) on [0,1]
+const wave = (t, d, times = 1) => { const x = Math.min(1, t / d) * times % 1; return t >= d ? 0 : Math.sin(2 * Math.PI * x) * Math.sin(Math.PI * x) / WAVE_MAX; };
 
 const HINGE = {
   open: { angle: 60, up: 0.8, hold: 1.7, down: 0.8 },
@@ -101,13 +123,29 @@ function meshPoints(meshes, max = 6000) {
 // Pivot point and axis (world space, rest pose) for a unit and its action. Called once at load time.
 // unit: { meshes, box, center }, obj: { root, center, find(regex) → meshes }
 export function rigFor(action, unit, obj) {
-  if (!action || !action.type || action.type === 'glow') return null;
+  if (!moves(action)) return null;
+  if (action.type === 'clip') { // the model's own animation: its tracks, resolved to nodes
+    const re = new RegExp(action.clips || '.');
+    const tracks = [];
+    for (const clip of obj.clips || []) {
+      if (!re.test(clip.name)) continue;
+      for (const tr of clip.tracks) {
+        const [name, prop] = [tr.name.slice(0, tr.name.lastIndexOf('.')), tr.name.slice(tr.name.lastIndexOf('.') + 1)];
+        const node = obj.root.getObjectByName(name) || obj.root.getObjectByName(name.replace(/_/g, '.')) || null;
+        if (!node || !['position', 'quaternion', 'scale'].includes(prop)) continue;
+        restOf(node);
+        tracks.push({ node, prop, it: tr.createInterpolant(), end: tr.times[tr.times.length - 1] });
+      }
+    }
+    return { tracks, nodes: [], end: Math.max(0, ...tracks.map(t => t.end)) };
+  }
   const ref = action.ref ? obj.find(new RegExp(action.ref)) : unit.meshes;
   const box = new THREE.Box3();
   if (action.ref) ref.forEach(m => box.expandByObject(m)); else box.copy(unit.box);
   // pivot
   let pivot;
   if (action.at) pivot = obj.root.localToWorld(v3(action.at));
+  else if (action.pivot === 'node') pivot = unit.nodes[0].getWorldPosition(new THREE.Vector3());
   else {
     pivot = box.getCenter(new THREE.Vector3());
     for (const k of ['x', 'y', 'z']) {
@@ -123,6 +161,7 @@ export function rigFor(action, unit, obj) {
   if (Array.isArray(action.axis)) axis = v3(action.axis).normalize();
   else if (action.axis === 'thin') axis = thinAxis(meshPoints(ref));
   else axis = v3(AXES[action.axis] || AXES.y);
+  if (action.local) axis.applyQuaternion(unit.nodes[0].getWorldQuaternion(new THREE.Quaternion())).normalize();
   const toward = signed(action.toward);
   if (toward && axis.dot(toward) < 0) axis.negate();
   // sign of the angle from the wanted direction of travel
@@ -134,7 +173,17 @@ export function rigFor(action, unit, obj) {
     const gain = want ? c1.clone().sub(c0).dot(want) : (flat(c1) - flat(c0)) * (action.dir === 'in' ? -1 : 1);
     if (gain < 0) sign = -1;
   }
-  return { pivot, axis, sign, center: unit.center.clone() };
+  // nodes moved by this action: the unit's nodes, or (skip) their children except the skipped ones
+  let nodes = unit.nodes;
+  const pivots = new Map(); // pivot:"node" – every node turns about its own unit node's origin
+  if (action.skip) {
+    const sk = new RegExp(action.skip);
+    nodes = unit.nodes.flatMap(n => n.children.filter(c => !sk.test(c.name) && !c.userData.overlay).map(c => { pivots.set(c, n); return c; }));
+    nodes.forEach(restOf);
+  } else nodes.forEach(n => pivots.set(n, n));
+  if (action.pivot === 'node') for (const [n, top] of pivots) pivots.set(n, top.getWorldPosition(new THREE.Vector3()));
+  else pivots.clear();
+  return { pivot, axis, sign, center: unit.center.clone(), nodes, pivots };
 }
 
 // Stores the rest pose of a node that may move. parentInv: world → parent space, at rest.
@@ -142,7 +191,7 @@ export function restOf(node) {
   if (!node.userData.rest) {
     node.parent.updateWorldMatrix(true, false);
     node.userData.rest = {
-      pos: node.position.clone(), quat: node.quaternion.clone(),
+      pos: node.position.clone(), quat: node.quaternion.clone(), scale: node.scale.clone(),
       parentInv: node.parent.matrixWorld.clone().invert(),
     };
   }
@@ -156,6 +205,7 @@ export function linkedUnits(action, key, keys) {
     const r = new RegExp(re);
     for (const k of keys) if (k !== key && r.test(k) && !out.includes(k)) out.push(k);
   }
+  for (const k of keys) if (k.startsWith(key + '~') && !out.includes(k)) out.push(k); // its "sub" movements
   return out;
 }
 
@@ -173,7 +223,11 @@ export function createPlayer(units) {
     const type = a.type;
     const h = HINGE[type];
     let dur, f;
-    const rot = (t, angle) => u.rig && u.nodes.map(n => ({ n, order: 1, point: u.rig.pivot, axis: u.rig.axis, angle: angle * u.rig.sign }));
+    const nodes = u.rig?.nodes || u.nodes;
+    const at = n => u.rig.pivots?.get(n) || u.rig.pivot;
+    const rot = (t, angle) => u.rig && nodes.map(n => ({ n, order: 1, point: at(n), axis: u.rig.axis, angle: angle * u.rig.sign }));
+    const axisOf = s => (Array.isArray(s) ? v3(s).normalize() : signed(s || 'y') || v3(AXES.y));
+    const shift = (vec) => ({ shift: nodes.map(n => ({ n, off: vec })) });
     if (h) {
       const up = a.up ?? h.up, hold = a.hold ?? h.hold, down = a.down ?? h.down, ang = THREE.MathUtils.degToRad(a.angle ?? h.angle);
       dur = up + hold + down;
@@ -185,15 +239,51 @@ export function createPlayer(units) {
     } else if (type === 'spin') {
       dur = a.duration ?? 2.2;
       const total = 2 * Math.PI * Math.round(a.turns ?? 3); // whole turns: the end looks like the start
-      f = t => ({ rot: u.rig && u.nodes.map(n => ({ n, order: 0, point: u.rig.pivot, axis: u.rig.axis, angle: total * ease(t / dur) * u.rig.sign })) });
-    } else if (type === 'yaw') { // a linked unit turning with a steer (e.g. front wheels)
+      f = t => ({ rot: u.rig && nodes.map(n => ({ n, order: 0, point: at(n), axis: u.rig.axis, angle: total * ease(t / dur) * u.rig.sign })) });
+    } else if (type === 'yaw') { // a linked unit turning with a steer (e.g. front wheels), about its own hub
       dur = a.duration;
-      const axis = signed(a.wheelAxis || 'y') || v3(AXES.y), ang = THREE.MathUtils.degToRad(a.wheelAngle ?? 20);
-      f = t => ({ rot: u.nodes.map(n => ({ n, order: 1, point: u.center, axis, angle: ang * back(t, dur) })) });
-    } else if (type === 'steer') {
-      dur = a.duration ?? 2.6;
-      const ang = THREE.MathUtils.degToRad(a.angle ?? 90);
-      f = t => ({ rot: rot(t, ang * back(t, dur)) });
+      const axis = axisOf(a.wheelAxis), ang = THREE.MathUtils.degToRad(a.wheelAngle ?? 20), hub = u.rig?.pivot || u.center;
+      f = t => ({ rot: u.nodes.map(n => ({ n, order: 1, point: hub, axis, angle: ang * wave(t, dur) })) });
+    } else if (type === 'steer' || type === 'turn') {
+      dur = a.duration ?? (type === 'steer' ? 2.6 : 2.4);
+      const ang = THREE.MathUtils.degToRad(a.angle ?? (type === 'steer' ? 90 : 30)), n = a.times ?? 1;
+      f = t => ({ rot: rot(t, ang * wave(t, dur, n)) });
+    } else if (type === 'bounce') {
+      dur = a.duration ?? 1.6;
+      const amp = a.amp ?? 0.02, n = a.times ?? 2, axis = axisOf(a.axis);
+      f = t => shift(axis.clone().multiplyScalar(amp * back(t, dur, n)));
+    } else if (type === 'lift') {
+      const up = a.up ?? 1.2, hold = a.hold ?? 1, down = a.down ?? 1.4, amp = a.amp ?? 0.2, axis = axisOf(a.axis);
+      dur = up + hold + down;
+      f = t => shift(axis.clone().multiplyScalar(amp * envelope(t, up, hold, down)));
+    } else if (type === 'clip') {
+      if (!u.rig?.tracks.length) return null;
+      const from = a.from ?? 0, to = a.to ?? u.rig.end, sp = a.speed ?? 1, twoWay = a.back !== false;
+      const go = Math.abs(to - from) / sp, hold = twoWay ? (a.hold ?? 1) : 0;
+      const bl = a.blend ?? (go > 0 ? 0.4 : 0.8);
+      dur = (twoWay ? 2 * go + hold : go) + 2 * bl;
+      const play = dur - 2 * bl;
+      f = t => {
+        const tp = Math.min(play, Math.max(0, t - bl));            // playing time
+        let k = twoWay ? (tp < go ? tp / go : tp < go + hold ? 1 : 1 - (tp - go - hold) / go) : tp / (go || 1);
+        const time = from + (to - from) * (twoWay ? ease(k) : k);
+        const w = Math.min(ease(t / bl), ease((dur - t) / bl));    // weight of the clip over the rest pose
+        const set = [];
+        for (const tr of u.rig.tracks) {
+          const r = tr.node.userData.rest, val = tr.it.evaluate(time);
+          if (tr.prop === 'quaternion') {
+            const q0 = r.quat, q1 = new THREE.Quaternion().fromArray(val);
+            set.push({ n: tr.node, prop: 'quaternion', value: q0.clone().slerp(q1, w).toArray() });
+          } else {
+            const v0 = tr.prop === 'scale' ? r.scale : r.pos;
+            set.push({ n: tr.node, prop: tr.prop, value: v0.clone().lerp(new THREE.Vector3().fromArray(val), w).toArray() });
+          }
+        }
+        return { set };
+      };
+    } else if (type === 'group') {
+      dur = a.duration ?? 0.1;
+      f = () => ({});
     } else if (type === 'shake') {
       dur = a.duration ?? 1.1;
       const amp = a.amp ?? 0.004;
@@ -211,6 +301,11 @@ export function createPlayer(units) {
       dur = period * n;
       const color = a.color ? new THREE.Color(a.color) : null, boost = a.boost ?? 1.5;
       f = t => ({ light: { level: (t % period) < period * 0.55 ? boost : 0, color } });
+    } else if (type === 'pulse') {
+      const period = a.period ?? 1, n = a.times ?? 3;
+      dur = period * n;
+      const color = new THREE.Color(a.color || '#ff9a3c'), boost = a.boost ?? 1;
+      f = t => ({ light: { level: boost * back(t, dur, n), color, glow: true } });
     } else return null;
     return { key, type, owner, dur, f, u };
   }
@@ -218,6 +313,7 @@ export function createPlayer(units) {
   function start(key, now, extra) {
     const u = units.get(key);
     const action = extra?.action || u?.part.action;
+    // a running steer/turn/clip plays to its end; all others too – the same movement is never stacked
     if (!action) return;
     const list = [];
     if (!(running.some(m => m.key === key && m.type === action.type))) {
@@ -226,13 +322,17 @@ export function createPlayer(units) {
     }
     for (const k of linkedUnits(action, key, units.keys())) {
       // steer turns its wheels about the vertical; other links play the linked unit's own action
-      const a = action.type === 'steer' ? { type: 'yaw', duration: action.duration ?? 2.6, wheelAngle: action.wheelAngle, wheelAxis: action.wheelAxis }
-        : units.get(k).part.action;
+      // (or the one given in "with"), after its own delay
+      const w = (action.with || []).find(w => new RegExp(w.units).test(k));
+      const a = action.type === 'steer' && new RegExp(action.wheels).test(k)
+        ? { type: 'yaw', duration: action.duration ?? 2.6, wheelAngle: action.wheelAngle, wheelAxis: action.wheelAxis }
+        : w?.action || units.get(k).part.action;
       if (!a || running.some(m => m.key === k && m.type === a.type)) continue;
       const m = motion(k, a, key);
-      if (m) list.push(m);
+      if (m) { m.delay = w?.delay ?? a.delay ?? 0; list.push(m); }
     }
-    for (const m of list) { m.t0 = now; running.push(m); }
+    if (list[0] && list[0].key === key) list[0].delay = action.delay ?? 0;
+    for (const m of list) { m.t0 = now + (m.delay || 0) * 1000; running.push(m); }
   }
 
   const q = new THREE.Quaternion(), p = new THREE.Vector3(), ax = new THREE.Vector3(), m3 = new THREE.Matrix3();
@@ -240,8 +340,10 @@ export function createPlayer(units) {
     const r = restOf(n);
     n.position.copy(r.pos);
     n.quaternion.copy(r.quat);
+    n.scale.copy(r.scale);
     ops.sort((a, b) => a.order - b.order);
     for (const o of ops) {
+      if (o.prop) { n[o.prop].fromArray(o.value); continue; } // clip: the animation's own value
       if (o.off) { n.position.add(ax.copy(o.off).applyMatrix3(m3.setFromMatrix4(r.parentInv))); continue; }
       p.copy(o.point).applyMatrix4(r.parentInv);                                   // pivot in parent space
       ax.copy(o.point).add(o.axis).applyMatrix4(r.parentInv).sub(p).normalize();   // axis in parent space
@@ -263,10 +365,11 @@ export function createPlayer(units) {
       running = running.filter(m => (now - m.t0) / 1000 < m.dur);
       for (const m of running) {
         const t = (now - m.t0) / 1000;
+        if (t < 0) continue; // delayed: not started yet
         const r = m.f(t);
-        for (const o of [...(r.rot || []), ...(r.shift || [])]) {
+        for (const o of [...(r.set || []), ...(r.rot || []), ...(r.shift || [])]) {
           if (!ops.has(o.n)) ops.set(o.n, []);
-          ops.get(o.n).push(o.off ? { off: o.off, order: 2 } : o);
+          ops.get(o.n).push(o.prop ? { ...o, order: -1 } : o.off ? { off: o.off, order: 2 } : o);
         }
         if (r.light) for (const mesh of m.u.meshes) {
           const old = lights.get(mesh);
@@ -290,7 +393,7 @@ export function createPlayer(units) {
       for (const n of allNodes) {
         const r = n.userData.rest;
         if (!r) continue;
-        e = Math.max(e, n.position.distanceTo(r.pos), 1 - Math.abs(n.quaternion.dot(r.quat)));
+        e = Math.max(e, n.position.distanceTo(r.pos), 1 - Math.abs(n.quaternion.dot(r.quat)), n.scale.distanceTo(r.scale));
       }
       return e;
     },

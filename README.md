@@ -20,7 +20,7 @@ Compress a model: `npx @gltf-transform/cli dedup in.glb a.glb && npx @gltf-trans
 ## config.json
 ```json
 {"id":"car", "name":{"vi":"Ô tô","en":"Car"}, "model":"model.glb", "credit":"…",
- "textures":{"License":"plate.png"},
+ "textures":{"<material>":"file.png"},
  "parts":[{"id":"door","vi":"Cửa xe","en":"Door","match":["^BodyDoor"],"unit":"Door([RL])",
            "action":{"type":"open","axis":"y","hinge":{"z":"max","x":"outer"},"dir":"out","angle":60},
            "children":[{"id":"handle","vi":"Tay nắm cửa","en":"Door handle","match":["Handle"]},
@@ -33,15 +33,21 @@ Compress a model: `npx @gltf-transform/cli dedup in.glb a.glb && npx @gltf-trans
 ```
 - `match`: regexes on node names. From the tapped mesh upwards, the nearest named node decides: `hide` → `parts` in order (first wins) → `ignore` (not tappable, taps pass through it). `material`: regexes on the mesh's material name (for unnamed meshes).
 - `unit` (optional regex): splits a part into pieces that glow/zoom/move separately (each left/right door); capture group 1 = piece key, so unit keys look like `door:L`.
-- `children`: second tap on a sub-piece of the selected piece names it (glow only, no movement).
+- `children`: second tap on a sub-piece of the selected piece names it (glow only, no movement). `"still":true` on a child: it does not move with the part's action (gauge panel behind a steering wheel).
+- `say` (optional, on a part or child): text for the voice when the iPad mispronounces the shown name, `{"vi":"Nắp ca pô"}` (a plain string = Vietnamese). `vi`/`en` stay the text shown.
+- `next` (optional): the part a child usually taps next on this one (mast → camera head); only used by the tests.
 - `regions`: tap zones in the model's own coordinates, for one-piece models (scans). Checked before `match`.
-- `action`: what the part does on the first tap (glow + zoom + name always happen). Types `open` `fold` `press` `swing` `spin` `steer` `shake` `lightOn` `blink`; pivots, axes and links are described at the top of `js/actions.js`. Every movement ends exactly at the start pose; a second tap while it moves does not restart it.
+- `action`: what the part does on the first tap (name + voice always happen; the camera never moves). A part WITH an action needs no glow; a part or child WITHOUT one glows amber (an amber overlay that shows on every material, glass and metal too). Types `open` `fold` `press` `swing` `spin` `steer` `turn` `shake` `bounce` `lift` `lightOn` `blink` `pulse` `clip` (the model's own animation) `group`; pivots (`pivot:"node"`), axes (`local`), `skip`, `delay`, `with` and `sub` are described at the top of `js/actions.js`. Every movement ends exactly at the start pose; a second tap while it moves does not restart it.
 - `dim` (on a part): its lights look off at rest (emissive × dim), so `lightOn` / `blink` are clearly visible.
 - `textures`: replace a material's colour texture with a file next to the model (made-up licence plate).
-- `xray.ghost`: part ids that turn see-through (one light ghost material) with the eye button; `xray.nodes`: more nodes to ghost. With x-ray on, a tap goes through ghosted parts to the first solid part behind. `view` is optional.
+- `xray.ghost`: part ids that turn see-through (one light ghost material) with the eye button; `xray.nodes`: more nodes to ghost. With x-ray on, a tap goes through ghosted parts to the first solid part behind. No `xray` → no eye button for that object. `view` is optional.
+- Node names: three.js removes `.` and turns spaces into `_` (`arm.003` → `arm003`), so `match` regexes use the cleaned names; clip names in `clip.clips` keep their dots.
 
 ## Offline
 `sw.js` precaches the app shell at install. Models are cached the first time the page requests them (cache-first, keyed by the model's own hash), so a model is downloaded once; the page waits (≤ 6 s) for the service worker to take control before requesting a model. `node tools/update-sw.mjs` rewrites the file list, model hashes and version.
 
+## Model scripts (need GT_DIR = a folder with @gltf-transform, meshoptimizer, draco3dgltf, sharp; default `../research/tools`)
+`tools/fix-car.mjs` (car: plate texture in the file, logos out, front wheels straight) · `tools/build-rover.mjs` (NASA Perseverance + Ingenuity → `objects/rover/model.glb`) · `tools/make-icons.mjs` (app icons from `tools/icon-A.png`) · `tools/look.mjs <id> out.png '<shots>'` (debug render sheet: colour nodes, tap, take pictures).
+
 ## Tests
-`source "<…>/_cong-cu/pw-env.sh"` then `node tools/test.mjs [--url https://minhtranlab.github.io/kham-pha/] [--out folder]`.
+`source "<…>/_cong-cu/pw-env.sh"` then `node tools/test.mjs [--obj car|rover] [--url https://minhtranlab.github.io/kham-pha/] [--out folder] [--quick] [--only first,names,moves,special,xray,offline]`.

@@ -1,4 +1,5 @@
 // js/viewer.js – shared 3D core: load a model, pick parts (first + second tap), x-ray, camera.
+// The camera never moves on a tap (the child turns and zooms by hand); only the "fit all" button moves it.
 // Nothing here knows about a particular object: names, rules and actions all come from
 // objects/<id>/config.json (see README.md for the schema).
 import * as THREE from 'three';
@@ -6,13 +7,14 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { AMBER, glowLevel, createPlayer, rigFor, restOf, linkedUnits } from './actions.js';
+import { AMBER, glowLevel, createPlayer, rigFor, restOf, moves } from './actions.js';
 
 const TAP_PX = 8;            // a tap = pointer moved less than this …
 const TAP_MS = 500;          // … and was released within this time
 const FLY_MS = 750;
 const GHOST_OPACITY = 0.1;   // x-ray shell: one light, even see-through material
 const GLASS_OPACITY = 0.35;  // transmission is too heavy for iPad: plain see-through glass instead
+const HL_OPACITY = 1.15;     // amber overlay (× glow level): shows on any material, glass and metal included
 const DEFAULT_VIEW = { dir: [1, 0.42, 1.15], distance: 0.8, targetY: 0.42 };
 
 const regexes = list => (list || []).map(s => new RegExp(s));
@@ -98,9 +100,36 @@ function prepMaterial(mat) {
   return m;
 }
 
+// Amber highlight that works on every material (emissive alone does nothing on glass, or on a
+// material whose emissive map is dark): a flat amber copy of the mesh drawn on top of it.
+function overlay(o) {
+  if (o.userData.hl) return o.userData.hl;
+  const side = [].concat(o.material)[0]?.side ?? THREE.FrontSide;
+  const mat = new THREE.MeshBasicMaterial({ color: AMBER, transparent: true, opacity: 0, depthWrite: false, side,
+    polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
+  let hl;
+  if (o.isSkinnedMesh) { hl = new THREE.SkinnedMesh(o.geometry, mat); hl.bind(o.skeleton, o.bindMatrix); hl.bindMode = o.bindMode; }
+  else hl = new THREE.Mesh(o.geometry, mat);
+  hl.renderOrder = 10;
+  hl.raycast = () => {};
+  hl.visible = false;
+  hl.userData.overlay = true;
+  o.add(hl);
+  o.userData.hl = hl;
+  return hl;
+}
+
 const WHITE = new THREE.Color(1, 1, 1);
 // k: amber selection glow (0 = none); light: {level, color} when the part is lit by an action.
 function emit(o, k, light) {
+  const g = light?.glow ? light.level : 0; // a soft coloured glow from an action (pulse), drawn like the amber one
+  if (!o.userData.marker && (k > 0 || g > 0 || o.userData.hl)) {
+    const hl = overlay(o);
+    hl.visible = (k > 0 || g > 0) && o.visible;
+    hl.material.color.set(g > 0 && !(k > 0) ? light.color : AMBER);
+    hl.material.opacity = Math.min(0.9, (k > 0 ? k : g * 0.6) * HL_OPACITY);
+    if (g > 0) return;
+  }
   for (const m of [].concat(o.material)) {
     if (o.userData.marker) { o.visible = k > 0; m.opacity = k * 0.6; continue; }
     if (!m.emissive) continue;
@@ -124,6 +153,7 @@ function ghostMaterial() {
 function moveNodes(meshes, part, root) {
   const set = new Set();
   for (const m of meshes) {
+    if (m.userData.info?.kid?.still) continue; // a sub-piece that stays put (gauge panel behind a steering wheel)
     let top = m;
     for (let n = m.parent; n && n !== root; n = n.parent) {
       if (!n.name) continue;
@@ -134,6 +164,8 @@ function moveNodes(meshes, part, root) {
   const has = n => { for (let p = n.parent; p; p = p.parent) if (set.has(p)) return true; return false; };
   return [...set].filter(n => !has(n));
 }
+
+const isBelow = (n, top) => { for (let p = n.parent; p; p = p.parent) if (p === top) return true; return false; };
 
 function softShadow(w, d) {
   const cv = document.createElement('canvas');
@@ -178,7 +210,8 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
   const ctr = new OrbitControls(cam, renderer.domElement);
   ctr.enableDamping = true;
   ctr.enablePan = false;
-  ctr.maxPolarAngle = Math.PI * 0.495;
+  ctr.minPolarAngle = 0.02;
+  ctr.maxPolarAngle = Math.PI - 0.02; // the child may look from below (underbody)
 
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const loaded = new Map(); // id → Promise<object state>
@@ -196,9 +229,9 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
   }
   new ResizeObserver(resize).observe(wrap);
 
-  function build(root, cfg, base) {
+  function build(root, cfg, base, clips = []) {
     const C = compile(cfg);
-    const o = { cfg, C, root, group: new THREE.Group(), meshes: [], units: new Map(), markers: new Map() };
+    const o = { cfg, C, root, clips, group: new THREE.Group(), meshes: [], units: new Map(), markers: new Map() };
     o.group.add(root);
     let box = new THREE.Box3().setFromObject(root);
     const c = box.getCenter(new THREE.Vector3());
@@ -208,7 +241,8 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
     o.size = box.getSize(new THREE.Vector3());
     o.maxDim = Math.max(o.size.x, o.size.y, o.size.z);
     o.radius = box.getBoundingSphere(new THREE.Sphere()).radius;
-    o.group.add(softShadow(o.size.x * 1.5, o.size.z * 1.5));
+    o.shadow = softShadow(o.size.x * 1.5, o.size.z * 1.5);
+    o.group.add(o.shadow);
 
     root.traverse(m => {
       if (!m.isMesh) return;
@@ -239,10 +273,28 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
       meshes.forEach(m => box.expandByObject(m));
       const u = { part, meshes, box, center: box.getCenter(new THREE.Vector3()), nodes: moveNodes(meshes, part, root) };
       u.nodes.forEach(restOf);
-      u.rig = rigFor(part.action, u, { root, center: o.center, find });
+      u.rig = rigFor(part.action, u, { root, center: o.center, find, clips: o.clips });
       o.data.set(key, u);
     }
+    // "sub" movements of an action: extra units made of other nodes, keyed "<unit>~<i>", played with it
+    for (const [key, u] of [...o.data]) {
+      (u.part.action?.sub || []).forEach((sub, i) => {
+        const re = new RegExp(sub.nodes);
+        const nodes = [];
+        root.traverse(n => { if (n.name && re.test(n.name) && !nodes.some(t => n.parent && isBelow(n, t))) nodes.push(n); });
+        const meshes = [];
+        nodes.forEach(n => n.traverse(m => { if (m.isMesh && !m.userData.overlay) meshes.push(m); }));
+        if (!meshes.length) return;
+        const box = new THREE.Box3();
+        meshes.forEach(m => box.expandByObject(m));
+        const su = { part: { ...u.part, action: sub }, meshes, box, center: box.getCenter(new THREE.Vector3()), nodes };
+        nodes.forEach(restOf);
+        su.rig = rigFor(sub, su, { root, center: o.center, find, clips: o.clips });
+        o.data.set(key + '~' + i, su);
+      });
+    }
     o.player = createPlayer(o.data);
+    o.allNodes = [...new Set([...o.data.values()].flatMap(u => [...u.nodes, ...(u.rig?.nodes || []), ...(u.rig?.tracks || []).map(t => t.node)]))];
     o.lit = new Set();
     // textures replaced from files next to the model: {"<material name>": "file.png"}
     for (const [name, file] of Object.entries(cfg.textures || {})) {
@@ -267,7 +319,7 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
   function load(id, base, cfg) {
     if (!loaded.has(id)) {
       loaded.set(id, new Promise((resolve, reject) => loader.load(base + cfg.model,
-        g => resolve(build(g.scene, cfg, base)),
+        g => resolve(build(g.scene, cfg, base, g.animations)),
         e => { if (e.total) onProgress(e.loaded / e.total); },
         reject)));
       loaded.get(id).catch(() => loaded.delete(id));
@@ -288,20 +340,11 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
     camAnim = { t0: performance.now(), ft: ctr.target.clone(), fp: cam.position.clone(), t: view.t.clone(), p: view.p.clone() };
   }
 
-  function flyTo(objs) {
-    const b = new THREE.Box3();
-    objs.forEach(x => b.expandByObject(x));
-    const c = b.getCenter(new THREE.Vector3());
-    const s = b.getSize(new THREE.Vector3()).length();
-    const dir = cam.position.clone().sub(ctr.target).normalize();
-    const dist = THREE.MathUtils.clamp(s * 2.2, cur.maxDim * 0.32, cur.maxDim * 1.1);
-    fly({ t: c, p: c.clone().addScaledVector(dir, dist) });
-  }
-
-  // The selection only glows; movements run on their own (player) and end by themselves.
+  // Selection: an item WITHOUT a movement glows amber; one with a movement needs no glow (the movement
+  // shows it). Movements run on their own (player) and end by themselves.
   function select(s) {
     sel = s;
-    if (s) s.t0 = performance.now();
+    if (s) { s.t0 = performance.now(); s.glow = !moves(s.item.action); }
   }
 
   function setGhost(o, on) {
@@ -336,7 +379,7 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
     if (!cur) return;
     const hit = hitAt(x, y);
     lastTap = { x, y, unit: hit?.unit ?? null };
-    if (!hit) { select(null); onPick(null); fly(homeView(cur)); return; }
+    if (!hit) { select(null); onPick(null); return; } // empty space: deselect only, the view stays
     const objs = cur.units.get(hit.unit) || cur.markers.get(hit.part) || [];
     if (sel && sel.unit === hit.unit) {
       // second tap on the selected unit: its sub-piece, if the tap is on one (glow + name, no movement)
@@ -355,9 +398,6 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
     select({ unit: hit.unit, item: hit.part, objs });
     onPick(hit.part);
     if (!cur.player.busy(hit.unit)) cur.player.play(hit.unit, clock.t);
-    // frame the part together with what moves with it (pedal + wheels, steering wheel + front wheels)
-    const linked = linkedUnits(hit.part.action, hit.unit, cur.units.keys()).flatMap(k => cur.units.get(k));
-    if (objs.length) flyTo([...objs, ...linked]);
   }
 
   let down = null;
@@ -381,14 +421,19 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
       clock.last = now;
       const lights = cur.player.tick(clock.t);
       cur.lights = lights;
-      const k = sel ? glowLevel((now - sel.t0) / 1000) : 0;
-      const on = new Set([...(sel?.objs || []), ...lights.keys()]);
+      const k = sel?.glow ? glowLevel((now - sel.t0) / 1000) : 0;
+      const glowing = new Set(sel?.glow ? sel.objs : []);
+      const on = new Set([...glowing, ...lights.keys()]);
       for (const m of cur.lit) if (!on.has(m)) emit(m, 0, null);
-      const glowing = new Set(sel?.objs || []);
       for (const m of on) emit(m, glowing.has(m) ? k : 0, lights.get(m));
       cur.lit = on;
     }
     ctr.update();
+    if (cur) { // the floor shadow fades out when the camera goes down to the floor and below it
+      const h = (cam.position.y - cur.size.y * 0.02) / (cur.size.y * 0.25);
+      cur.shadow.material.opacity = THREE.MathUtils.clamp(h, 0, 1);
+      cur.shadow.visible = h > 0;
+    }
     renderer.render(scene, cam);
   }
 
@@ -436,6 +481,19 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
     // Test helpers: movements still running; largest distance of a movable node from its rest pose;
     // what every mesh was classified as (name → part[/child] or null).
     moving() { return cur ? cur.player.count() : 0; },
+    internals() { return { scene, cam, ctr, cur, THREE }; }, // for tools (render sheets)
+    camera() { return [...cam.position.toArray(), ...ctr.target.toArray()].map(v => +v.toFixed(6)); },
+    // angle (degrees) of each node of unit `key` from its rest pose (0 = exactly at rest)
+    angles(key) {
+      const u = cur?.data.get(key);
+      const ang = n => { const q = n.quaternion.clone().multiply(n.userData.rest.quat.clone().invert()); return 2 * Math.atan2(Math.hypot(q.x, q.y, q.z), Math.abs(q.w)) * 180 / Math.PI; };
+      return u ? [...u.nodes, ...(u.rig?.nodes || [])].map(n => +ang(n).toFixed(4)) : null;
+    },
+    units() { return cur ? [...cur.units.keys()] : []; },
+    // highlight state of the meshes of the selection: [mesh name, overlay visible, overlay opacity]
+    glow() { return sel ? sel.objs.map(m => [m.name, !!m.userData.hl?.visible, +(m.userData.hl?.material.opacity || 0).toFixed(2)]) : []; },
+    // look at the object from direction dir (from below too); dist × the home distance
+    lookFrom(dir, dist = 1) { if (!cur) return; camAnim = null; const h = homeView(cur, dir); cam.position.copy(h.t).addScaledVector(h.p.clone().sub(h.t), dist); ctr.target.copy(h.t); ctr.update(); },
     speed(k) { clock.speed = k; },
     lastTap() { return lastTap; },
     at(x, y) { const h = cur && hitAt(x, y); return h ? h.unit + (h.kid ? '/' + h.kid.id : '') : null; },
@@ -444,7 +502,7 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
     lights() { return cur?.lights ? [...cur.lights].filter(([, l]) => l.level > 0).map(([m]) => m.name) : []; },
     restError() {
       if (!cur) return 0;
-      return cur.player.restError([...cur.data.values()].flatMap(u => u.nodes));
+      return cur.player.restError(cur.allNodes);
     },
     parts() {
       return cur ? cur.meshes.map(m => [m.name, m.userData.info ? m.userData.info.part.id + (m.userData.info.kid ? '/' + m.userData.info.kid.id : '') + ' ' + m.userData.info.unit : null, !!m.userData.ghost]) : [];

@@ -50,6 +50,10 @@ function getConfig(id) {
   return configs.get(id);
 }
 
+// Text for the voice: optional "say" ({vi, en} or a string for Vietnamese) when the iPad voice
+// mispronounces the shown name; otherwise the shown name itself.
+const spoken = (item, l) => (typeof item.say === 'string' ? (l === 'vi' ? item.say : null) : item.say?.[l]) || item[l];
+
 // Show + speak the tapped item's name ({vi, en}); null hides it.
 function show(item) {
   shown = item;
@@ -58,7 +62,7 @@ function show(item) {
   if (!item) { lb.classList.remove('show'); say(''); return; }
   lb.textContent = item[lang];
   lb.classList.add('show');
-  say(item[lang], lang);
+  say(spoken(item, lang), lang);
   hideTimer = setTimeout(() => lb.classList.remove('show'), LABEL_MS);
 }
 
@@ -89,6 +93,7 @@ async function openObject(id) {
   try {
     const cfg = await getConfig(id);
     $('credit').textContent = cfg.credit || '';
+    $('xray').hidden = !cfg.xray; // no x-ray for this object: no eye button
     viewer ??= createViewer($('stage'), { onPick: show, onProgress: setProgress });
     viewer.setXray(xray);
     await swReady;
