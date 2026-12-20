@@ -1,5 +1,7 @@
 // js/viewer.js – shared 3D core: load a model, pick parts (first + second tap), x-ray, camera.
-// The camera never moves on a tap (the child turns and zooms by hand); only the "fit all" button moves it.
+// Camera: on the first tap of a part it glides calmly (GLIDE_MS) to a good view of that part – the part's
+// "view" preset from config.json, else automatic framing – then the child has full control. No move when the
+// part is already well framed; a second tap (sub-piece) only comes closer when the sub-piece is too small.
 // Nothing here knows about a particular object: names, rules and actions all come from
 // objects/<id>/config.json (see README.md for the schema).
 import * as THREE from 'three';
@@ -11,7 +13,10 @@ import { AMBER, glowLevel, createPlayer, rigFor, restOf, moves } from './actions
 
 const TAP_PX = 8;            // a tap = pointer moved less than this …
 const TAP_MS = 500;          // … and was released within this time
-const FLY_MS = 750;
+const GLIDE_MS = 1200;       // calm camera glide, ease-in-out
+const FILL = 0.5;            // a framed part spans about half of the shorter screen side
+const FRAMED_MIN = 0.18;     // already well framed: centre in the middle 50 % of the screen and at least this big
+const KID_MIN = 0.1;         // a sub-piece smaller than this on screen gets a closer look on the second tap
 const GHOST_OPACITY = 0.1;   // x-ray shell: one light, even see-through material
 const GLASS_OPACITY = 0.35;  // transmission is too heavy for iPad: plain see-through glass instead
 const HL_OPACITY = 1.15;     // amber overlay (× glow level): shows on any material, glass and metal included
@@ -165,6 +170,39 @@ function moveNodes(meshes, part, root) {
   return [...set].filter(n => !has(n));
 }
 
+// Model tweaks from config, before anything is measured (so they become the rest pose):
+// "pose":   [{"clips":"<regex on clip names>", "at":seconds}] – the model's own animation, set at that time;
+// "resize": [{"node":"<regex on node names>", "scale":2, "shift":[x,y,z]}] – a node scaled about its bottom
+//           centre (it stays standing on the floor), then moved by `shift` (model units).
+function restPose(root, cfg, clips) {
+  for (const p of cfg.pose || []) {
+    const re = new RegExp(p.clips);
+    for (const clip of clips) {
+      if (!re.test(clip.name)) continue;
+      for (const tr of clip.tracks) {
+        const i = tr.name.lastIndexOf('.'), name = tr.name.slice(0, i), prop = tr.name.slice(i + 1);
+        const node = root.getObjectByName(name) || root.getObjectByName(name.replace(/_/g, '.'));
+        if (node && ['position', 'quaternion', 'scale'].includes(prop)) node[prop].fromArray(tr.createInterpolant().evaluate(p.at));
+      }
+    }
+  }
+  for (const r of cfg.resize || []) {
+    const re = new RegExp(r.node);
+    const nodes = [];
+    root.traverse(n => { if (n !== root && n.name && re.test(n.name) && !nodes.some(t => isBelow(n, t))) nodes.push(n); });
+    for (const n of nodes) {
+      root.updateMatrixWorld(true);
+      const foot = b => { const c = b.getCenter(new THREE.Vector3()); c.y = b.min.y; return c; };
+      const before = foot(new THREE.Box3().setFromObject(n));
+      n.scale.multiplyScalar(r.scale ?? 1);
+      root.updateMatrixWorld(true);
+      const delta = before.sub(foot(new THREE.Box3().setFromObject(n))).add(new THREE.Vector3(...(r.shift || [0, 0, 0])));
+      n.position.copy(n.parent.worldToLocal(n.getWorldPosition(new THREE.Vector3()).add(delta)));
+    }
+  }
+  root.updateMatrixWorld(true);
+}
+
 const isBelow = (n, top) => { for (let p = n.parent; p; p = p.parent) if (p === top) return true; return false; };
 
 function softShadow(w, d) {
@@ -233,6 +271,7 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
     const C = compile(cfg);
     const o = { cfg, C, root, clips, group: new THREE.Group(), meshes: [], units: new Map(), markers: new Map() };
     o.group.add(root);
+    restPose(root, cfg, clips);
     let box = new THREE.Box3().setFromObject(root);
     const c = box.getCenter(new THREE.Vector3());
     root.position.set(-c.x, -box.min.y, -c.z); // centre on the floor
@@ -271,7 +310,11 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
       const part = meshes[0].userData.info.part;
       const box = new THREE.Box3();
       meshes.forEach(m => box.expandByObject(m));
-      const u = { part, meshes, box, center: box.getCenter(new THREE.Vector3()), nodes: moveNodes(meshes, part, root) };
+      const u = { part, meshes, box, center: box.getCenter(new THREE.Vector3()), nodes: moveNodes(meshes, part, root), kidBox: new Map() };
+      for (const m of meshes) { // rest-pose box of each sub-piece (camera framing on the second tap)
+        const kid = m.userData.info.kid;
+        if (kid) { if (!u.kidBox.has(kid)) u.kidBox.set(kid, new THREE.Box3()); u.kidBox.get(kid).expandByObject(m); }
+      }
       u.nodes.forEach(restOf);
       u.rig = rigFor(part.action, u, { root, center: o.center, find, clips: o.clips });
       o.data.set(key, u);
@@ -336,9 +379,70 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
     return { t, p: t.clone().addScaledVector(new THREE.Vector3(...v.dir).normalize(), dist) };
   }
 
+  // Glide: the target moves straight, the camera turns around it (spherical), so it never cuts through the object.
   function fly(view) {
-    camAnim = { t0: performance.now(), ft: ctr.target.clone(), fp: cam.position.clone(), t: view.t.clone(), p: view.p.clone() };
+    const from = new THREE.Spherical().setFromVector3(cam.position.clone().sub(ctr.target));
+    const to = new THREE.Spherical().setFromVector3(view.p.clone().sub(view.t));
+    let dt = to.theta - from.theta;
+    dt -= Math.round(dt / (2 * Math.PI)) * 2 * Math.PI; // the short way round
+    camAnim = { t0: performance.now(), ft: ctr.target.clone(), t: view.t.clone(), from, dt, to };
   }
+
+  const fovs = () => {
+    const vf = THREE.MathUtils.degToRad(cam.fov);
+    return Math.min(vf, 2 * Math.atan(Math.tan(vf / 2) * cam.aspect));
+  };
+  // Where a box is on screen now: centre (NDC, −1…1) and size (fraction of the screen, larger side).
+  function onScreen(box) {
+    const c = box.getCenter(new THREE.Vector3()).project(cam);
+    const r = new THREE.Box2(), v = new THREE.Vector3();
+    let behind = false;
+    for (let i = 0; i < 8; i++) {
+      v.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z);
+      if (v.clone().sub(cam.position).dot(cam.getWorldDirection(new THREE.Vector3())) <= 0) behind = true;
+      v.project(cam);
+      r.expandByPoint(new THREE.Vector2(v.x, v.y));
+    }
+    const size = behind ? 1 : Math.max(r.max.x - r.min.x, r.max.y - r.min.y) / 2;
+    return { x: c.x, y: c.y, size };
+  }
+  const framed = (box, min = FRAMED_MIN) => { const s = onScreen(box); return Math.abs(s.x) <= 0.5 && Math.abs(s.y) <= 0.5 && s.size >= min; };
+
+  // A good view of `box`: preset {dir, distance} from config, else the current direction – coming round to the
+  // part's own side when it is on the far side of the object. distance × the distance that frames the part.
+  function viewOf(box, preset, keepDir = false, minR = 0.07) {
+    const c = box.getCenter(new THREE.Vector3());
+    const r = Math.max(box.getSize(new THREE.Vector3()).length() / 2, cur.maxDim * minR); // small parts: keep some context
+    let dist = r / Math.tan(FILL * fovs() / 2) * (preset?.distance ?? 1);
+    dist = THREE.MathUtils.clamp(dist, ctr.minDistance * 1.02, ctr.maxDistance * 0.98);
+    let dir;
+    if (preset?.dir) dir = new THREE.Vector3(...preset.dir).normalize();
+    else {
+      dir = cam.position.clone().sub(ctr.target).normalize();
+      const out = c.clone().sub(cur.center).setY(0), flat = dir.clone().setY(0);
+      if (!keepDir && out.length() > cur.maxDim * 0.12 && flat.length() > 1e-3 && out.normalize().dot(flat.normalize()) < -0.15) {
+        const h = Math.hypot(dir.x, dir.z); // far side: come round to the part's side, same height
+        dir.set(out.x * h, dir.y, out.z * h).normalize();
+      }
+    }
+    return { t: c, p: c.clone().addScaledVector(dir, dist) };
+  }
+
+  // Camera after a tap. item = part or sub-piece; box = its rest-pose box; kid = second tap on a sub-piece.
+  function frameItem(item, box, kid) {
+    if (!box || box.isEmpty()) return;
+    if (kid) {
+      if (onScreen(box).size >= KID_MIN) return; // only come closer when the sub-piece is too small on screen
+      const v = viewOf(box, item.view, true, 0.03); // a sub-piece may come closer than a part
+      if (v.p.distanceTo(v.t) < cam.position.distanceTo(ctr.target)) fly(v);
+      return;
+    }
+    if (!item.view && framed(box)) return; // already well framed: the camera stays
+    if (item.view && framed(box) && cam.position.clone().sub(ctr.target).normalize()
+      .dot(new THREE.Vector3(...item.view.dir).normalize()) > 0.9) return; // already looking from the preset side
+    fly(viewOf(box, item.view));
+  }
+  const boxOfObjs = objs => objs.reduce((b, m) => b.expandByObject(m), new THREE.Box3());
 
   // Selection: an item WITHOUT a movement glows amber; one with a movement needs no glow (the movement
   // shows it). Movements run on their own (player) and end by themselves.
@@ -385,8 +489,10 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
       // second tap on the selected unit: its sub-piece, if the tap is on one (glow + name, no movement)
       const kid = hit.part.kids.find(k => inRegions(k.regions, hit.local)) || hit.kid;
       if (kid) {
-        select({ unit: hit.unit, item: kid, objs: cur.markers.get(kid) || objs.filter(m => m.userData.info.kid === kid) });
+        const kobjs = cur.markers.get(kid) || objs.filter(m => m.userData.info.kid === kid);
+        select({ unit: hit.unit, item: kid, objs: kobjs });
         onPick(kid);
+        frameItem(kid, cur.data.get(hit.unit)?.kidBox.get(kid) || boxOfObjs(kobjs), true);
         return;
       }
       // the unit itself again: name again; the movement restarts only once the last one has ended
@@ -397,11 +503,13 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
     }
     select({ unit: hit.unit, item: hit.part, objs });
     onPick(hit.part);
+    frameItem(hit.part, cur.data.get(hit.unit)?.box || boxOfObjs(objs));
     if (!cur.player.busy(hit.unit)) cur.player.play(hit.unit, clock.t);
   }
 
   let down = null;
   const el = renderer.domElement;
+  ctr.addEventListener('start', () => { camAnim = null; }); // the child takes the camera: the glide stops
   el.addEventListener('pointerdown', e => { down = e.isPrimary ? { x: e.clientX, y: e.clientY, t: performance.now() } : null; });
   el.addEventListener('pointerup', e => {
     if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < TAP_PX && performance.now() - down.t < TAP_MS) pick(e.clientX, e.clientY);
@@ -410,11 +518,13 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
 
   function frame(now) {
     if (camAnim) {
-      let k = Math.min(1, (now - camAnim.t0) / FLY_MS);
-      k = 1 - (1 - k) ** 3;
+      const x = Math.min(1, (now - camAnim.t0) / GLIDE_MS);
+      const k = x < 0.5 ? 4 * x ** 3 : 1 - (2 - 2 * x) ** 3 / 2; // ease in-out
+      const a = camAnim.from, b = camAnim.to;
       ctr.target.lerpVectors(camAnim.ft, camAnim.t, k);
-      cam.position.lerpVectors(camAnim.fp, camAnim.p, k);
-      if (k >= 1) camAnim = null;
+      const s = new THREE.Spherical(a.radius + (b.radius - a.radius) * k, a.phi + (b.phi - a.phi) * k, a.theta + camAnim.dt * k);
+      cam.position.setFromSpherical(s).add(ctr.target);
+      if (x >= 1) camAnim = null;
     }
     if (cur) {
       if (clock.last != null) clock.t += (now - clock.last) * clock.speed;
@@ -481,6 +591,15 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
     // Test helpers: movements still running; largest distance of a movable node from its rest pose;
     // what every mesh was classified as (name → part[/child] or null).
     moving() { return cur ? cur.player.count() : 0; },
+    gliding() { return !!camAnim; },
+    // where the selected item is on screen: {x, y} centre (−1…1), size (fraction of the screen)
+    framing() {
+      if (!cur || !sel) return null;
+      const u = cur.data.get(sel.unit);
+      const box = sel.item === u?.part ? u.box : u?.kidBox.get(sel.item) || boxOfObjs(sel.objs);
+      const s = onScreen(box);
+      return { x: +s.x.toFixed(3), y: +s.y.toFixed(3), size: +s.size.toFixed(3), closest: cam.position.distanceTo(ctr.target) <= ctr.minDistance * 1.05 };
+    },
     internals() { return { scene, cam, ctr, cur, THREE }; }, // for tools (render sheets)
     camera() { return [...cam.position.toArray(), ...ctr.target.toArray()].map(v => +v.toFixed(6)); },
     // angle (degrees) of each node of unit `key` from its rest pose (0 = exactly at rest)

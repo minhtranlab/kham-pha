@@ -1,4 +1,4 @@
-// node tools/test.mjs [--obj car|rover] [--url https://…/kham-pha/] [--out <folder>] [--quick] [--only names,moves,special,xray,offline,first]
+// node tools/test.mjs [--obj car|rover] [--url https://…/kham-pha/] [--out <folder>] [--quick] [--only names,moves,special,camera,xray,offline,first]
 // Headless Chrome (SwiftShader) test of one object in the app. Without --url it serves the repo on localhost.
 // Saves screenshots + results.json in --out (default tools/out/<obj>/). --quick: fewer screenshots and
 // movement checks (for the live run). Needs PW_DIR (see tools/pw.mjs). Exit code 1 if anything failed.
@@ -48,10 +48,15 @@ async function setXray(page, on) {
   const cur = await page.getAttribute('#xray', 'aria-pressed');
   if ((cur === 'true') !== on) { await page.click('#xray'); await sleep(150); }
 }
-async function fit(page) { await page.click('#fit'); await sleep(1000); }
-async function settle(page, ms = 9000) { // wait until no movement is running
+async function glided(page, ms = 4000) { // wait until the camera glide has ended
   const t0 = Date.now();
-  while (Date.now() - t0 < ms && (await V(page, 'moving')) > 0) await sleep(150);
+  await sleep(100);
+  while (Date.now() - t0 < ms && await V(page, 'gliding')) await sleep(100);
+}
+async function fit(page) { await page.click('#fit'); await glided(page); }
+async function settle(page, ms = 9000) { // wait until no movement is running and the camera has stopped
+  const t0 = Date.now();
+  while (Date.now() - t0 < ms && ((await V(page, 'moving')) > 0 || await V(page, 'gliding'))) await sleep(150);
 }
 
 // Tile several screenshots (buffers) into one labelled sheet, in the page (no image library needed).
@@ -235,8 +240,8 @@ const MOVES = {
   rover: [
     { id: 'wheel', type: 'spin (6 wheels)', at: 1.0 },
     { id: 'suspension', type: 'bounce', at: 0.45 },
-    { id: 'mast', type: 'clip (NASA: mast up)', at: 3.5 },
-    { id: 'head', type: 'turn (+ mast up)', at: 4.2, minMoving: 2 },
+    { id: 'mast', type: 'clip (NASA: mast down, then up again)', at: 3.5 },
+    { id: 'head', type: 'turn', at: 1.2 },
     { id: 'arm', type: 'clip (NASA: arm out)', at: 4.0 },
     { id: 'turret', type: 'turn', at: 0.75 },
     { id: 'power', type: 'pulse', at: 0.5, light: 'Cube009' },
@@ -315,22 +320,14 @@ if (run('special')) {
   await page.goto(BASE + '#' + OBJ);
   await ready(page);
   await sleep(1000);
-  // camera
+  // camera: tap empty space → the camera stays (the glide to a tapped part is tested in "camera")
   const c0 = await V(page, 'camera');
-  const any = cfg.parts.find(p => moves(p.action))?.id, still = cfg.parts.find(p => !moves(p.action))?.id;
-  const t1 = await V(page, 'probe', [any]); if (t1) await page.mouse.click(t1.x, t1.y);
-  await sleep(1500);
-  const c1 = await V(page, 'camera');
-  const t2 = await V(page, 'probe', [still]); if (t2) await page.mouse.click(t2.x, t2.y);
-  await sleep(1500);
-  const c2 = await V(page, 'camera');
   const e = await V(page, 'probe', [null]); if (e) await page.mouse.click(e.x, e.y);
   await sleep(1500);
   const c3 = await V(page, 'camera');
   const same = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 1e-6);
-  results.camera = { before: c0, afterMovingPart: c1, afterStillPart: c2, afterEmpty: c3 };
-  check('camera identical before/after taps (part with movement, part without, empty space)', t1 && t2 && same(c0, c1) && same(c0, c2) && same(c0, c3),
-    `cam+target before ${c0.join(',')} | after ${c3.join(',')}`);
+  results.camera = { before: c0, afterEmpty: c3 };
+  check('tap empty space: camera stays', e && same(c0, c3), `cam+target ${c3.join(',')}`);
   await settle(page, 20000);
 
   if (OBJ === 'car') {
@@ -404,6 +401,20 @@ if (run('special')) {
     await V(page, 'speed', [1]);
     await setXray(page, false);
   }
+  if (OBJ === 'rover') { // ticket #8: mast upright at rest, tap lowers it and raises it again; Ingenuity ×2 on the ground
+    const headY = () => page.evaluate(() => { const { cur, THREE } = KhamPha.viewer.internals(); return new THREE.Box3().setFromObject(cur.root.getObjectByName('head')).getCenter(new THREE.Vector3()).y; });
+    const heli = await page.evaluate(() => { const { cur, THREE } = KhamPha.viewer.internals(); const b = new THREE.Box3().setFromObject(cur.root.getObjectByName('Ingenuity')); const r = new THREE.Box3(); cur.root.traverse(m => { if (!m.isMesh) return; for (let n = m; n; n = n.parent) if (/^wheel_[LR][FMB]$/.test(n.name)) { r.expandByObject(m); return; } }); return { h: b.max.y - b.min.y, w: b.max.x - b.min.x, floor: b.min.y, gap: b.min.x - r.max.x }; });
+    check('helicopter ×2 (≈1.16 m tall, 2.4 m rotors), standing on the floor beside the rover', Math.abs(heli.h - 1.16) < 0.1 && Math.abs(heli.w - 2.43) < 0.1 && Math.abs(heli.floor) < 0.02 && heli.gap > 0, `height ${heli.h.toFixed(2)} m, width ${heli.w.toFixed(2)} m, floor ${heli.floor.toFixed(3)}, gap to wheels ${heli.gap.toFixed(2)} m`);
+    await settle(page, 30000);
+    const y0 = await headY();
+    const pm = await V(page, 'probe', ['mast']); if (pm) await page.mouse.click(pm.x, pm.y);
+    let yMin = y0;
+    for (let i = 0; i < 40; i++) { await sleep(150); yMin = Math.min(yMin, await headY()); }
+    await settle(page, 30000);
+    const y1 = await headY();
+    results.mast = { restHeadY: y0, lowest: yMin, after: y1 };
+    check('mast upright at rest; tap → lowers, then upright again', y0 > 1.8 && yMin < y0 - 0.4 && Math.abs(y1 - y0) < 1e-4, `head at ${y0.toFixed(2)} m → ${yMin.toFixed(2)} m → ${y1.toFixed(2)} m`);
+  }
   // second tap from a part to the part on it (mast → camera head, arm → turret): config "next"
   for (const p of cfg.parts.filter(p => p.next)) {
     const n = cfg.parts.find(q => q.id === p.next);
@@ -428,6 +439,95 @@ if (run('special')) {
   }
   await shot(page, 'view-from-below');
   check('view from below: floor shadow hidden' + (under ? ', underbody tapped' : ''), !shadow && (!under || ul === under.vi), under ? `label "${ul}"` : '');
+  await context.close();
+}
+
+// 4b. camera (ticket #8): first tap → calm glide to a good view of the part (preset or automatic), part
+//     roughly centred and big enough; a second tap when already framed → no move; fit all → home view.
+//     One contact sheet per object (camera-sheet.jpeg) + one for sub-pieces (camera-kids.jpeg).
+if (run('camera')) {
+  const { context, page } = await newPage();
+  await page.goto(BASE + '#' + OBJ);
+  await ready(page);
+  await sleep(1000);
+  const tiles = [], kidTiles = [], same = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 1e-6);
+  results.framing = [];
+  // the home view right after opening = the "fit all" view
+  const home = await V(page, 'camera');
+  for (const p of cfg.parts) {
+    await setXray(page, false);
+    await fit(page);
+    await settle(page);
+    const before = await V(page, 'camera');
+    const r = await tapPart(page, p.id);
+    if (!r) { check(`camera: ${p.id} tapped`, false, 'no point'); continue; }
+    const moved = !same(before, await V(page, 'camera')) || await V(page, 'gliding');
+    await glided(page);
+    const f = await V(page, 'framing');
+    const t0 = Date.now();
+    const img = await grab(page);
+    const ok = f && Math.abs(f.x) <= 0.5 && Math.abs(f.y) <= 0.5 && f.size >= 0.15;
+    results.framing.push({ id: p.id, view: r.view, xray: r.xray, preset: !!p.view, moved, ...f });
+    check(`camera: ${p.id} → part centred and big enough after the glide`, ok,
+      `${p.view ? 'preset' : 'auto'}${r.xray ? ', x-ray' : ''}, centre ${f?.x},${f?.y}, size ${f?.size}${moved ? '' : ', no move (already framed)'}`);
+    tiles.push({ b64: img, label: `${p.vi}${p.view ? ' ★' : ''}${r.xray ? ' (x-ray)' : ''}`, ok });
+    // second tap on the same part (not on a sub-piece) while it is framed: the camera stays
+    await settle(page);
+    const c1 = await V(page, 'camera');
+    const again = await page.evaluate(([unit, id]) => {
+      const v = KhamPha.viewer;
+      for (let i = 0; i < 6; i++) { const q = v.probe(unit); if (q && v.at(q.x, q.y) === unit) return q; }
+      return null;
+    }, [r.unit, p.id]);
+    if (again && !(p.children || []).length) {
+      await page.mouse.click(again.x, again.y);
+      await sleep(1500);
+      const c2 = await V(page, 'camera');
+      results.framing.at(-1).secondTapSame = same(c1, c2);
+      if (!same(c1, c2)) check(`camera: ${p.id} 2nd tap → camera stays`, false, `${c1} → ${c2}`);
+    }
+    await settle(page);
+    for (const k of p.children || []) {
+      const sel = await V(page, 'selected');
+      if (sel?.unit !== r.unit) await tapPart(page, p.id);
+      await settle(page);
+      const r2 = await tapPart(page, r.unit, k.id);
+      await glided(page);
+      const f2 = await V(page, 'framing');
+      const ok2 = r2?.label === k.vi && f2 && (f2.size >= 0.09 || f2.closest && f2.size >= 0.06); // tiny piece: as close as the child can zoom
+      results.framing.push({ id: `${p.id}/${k.id}`, ...f2 });
+      check(`camera: ${p.id}/${k.id} visible after the 2nd tap`, ok2, `centre ${f2?.x},${f2?.y}, size ${f2?.size}${f2?.closest ? ' (closest zoom)' : ''}`);
+      kidTiles.push({ b64: await grab(page), label: `${p.vi} → ${k.vi}`, ok: ok2 });
+      await settle(page);
+      // tap the sub-piece again: it is framed now, the camera stays
+      const c3 = await V(page, 'camera');
+      const q = await V(page, 'probe', [r.unit, k.id]);
+      if (q) { await page.mouse.click(q.x, q.y); await sleep(1400); }
+      const c4 = await V(page, 'camera');
+      if (q && !same(c3, c4)) check(`camera: ${p.id}/${k.id} tapped again → camera stays`, false, '');
+      results.framing.at(-1).secondTapSame = !q || same(c3, c4);
+    }
+  }
+  const second = results.framing.filter(f => f.secondTapSame != null);
+  check('camera: tapping a part that is already framed again → no move', second.length > 0 && second.every(f => f.secondTapSame), `${second.filter(f => f.secondTapSame).length}/${second.length}`);
+  const presets = results.framing.filter(f => f.preset);
+  check(`camera: ${presets.length} preset views used`, presets.length === cfg.parts.filter(p => p.view).length);
+  // already framed → no move: zoom on a part by hand, tap it → the camera stays
+  const big = cfg.parts.find(p => !p.view && !(p.children || []).length) || cfg.parts[0];
+  await setXray(page, false);
+  await fit(page);
+  const r0 = await tapPart(page, big.id);
+  await settle(page);
+  const e = await V(page, 'probe', [null]); if (e) { await page.mouse.click(e.x, e.y); await sleep(300); }
+  const c5 = await V(page, 'camera');
+  const q = await V(page, 'probe', [r0?.unit || big.id]);
+  if (q) { await page.mouse.click(q.x, q.y); await sleep(1500); }
+  check(`camera: ${big.id} already framed (after deselect) → tap does not move the camera`, q && same(c5, await V(page, 'camera')));
+  // fit all → home view (3/4)
+  await fit(page);
+  check('fit all → the whole object, 3/4 home view', same(await V(page, 'camera'), home), (await V(page, 'camera')).join(','));
+  await sheet(page, 'camera-sheet', tiles);
+  await sheet(page, 'camera-kids', kidTiles);
   await context.close();
 }
 
