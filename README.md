@@ -40,9 +40,13 @@ Compress a model: `npx @gltf-transform/cli dedup in.glb a.glb && npx @gltf-trans
 - `view` (optional, on a part or child): camera preset for a good look at it, `{"dir":[x,y,z],"distance":1}` – direction from the part to the camera (model axes) and × the distance that frames the part (it then spans about half the screen). First tap on a part: the camera glides calmly (1.2 s) to this view, or without a preset frames the part from the current direction (coming round to its side when it is on the far side), then the child has full control. No move when the part is already well framed (centre in the middle 50 % of the screen and big enough). Second tap on a sub-piece: only comes closer when it is too small on screen. Empty space: deselect, the camera stays; the fit button flies back to the object's `view`.
 - `pose` (object level): `[{"clips":"<regex on clip names>","at":3}]` – the model's own animation set at that time becomes the rest pose (rover: camera mast upright). `resize`: `[{"node":"<regex>","scale":2,"shift":[x,y,z]}]` – a node scaled about its bottom centre (stays on the floor), then moved (Ingenuity ×2 beside the rover).
 - `action`: what the part does on the first tap (name + voice always happen). A part WITH an action needs no glow; a part or child WITHOUT one glows amber (an amber overlay that shows on every material, glass and metal too). Types `open` `fold` `press` `swing` `spin` `steer` `turn` `shake` `bounce` `lift` `lightOn` `blink` `pulse` `clip` (the model's own animation) `group`; pivots (`pivot:"node"`), axes (`local`), `skip`, `delay`, `with` and `sub` are described at the top of `js/actions.js`. Every movement ends exactly at the start pose; a second tap while it moves does not restart it.
+- `action.nodes`: move these nodes instead of the part's own meshes – the bones of a skinned model (`"^b_tail[2-9]$"` with `"pivot":"node"` bends a tail; `$1` = the piece of the unit, `leg:L` → `L`). `morph`: a morph target swells in and out (breathing).
+- `glow` (on a part): regex on mesh names that glow with it (skin → the whole body).
 - `dim` (on a part): its lights look off at rest (emissive × dim), so `lightOn` / `blink` are clearly visible.
 - `textures`: replace a material's colour texture with a file next to the model (made-up licence plate).
-- `xray.ghost`: part ids that turn see-through (one light ghost material) with the eye button; `xray.nodes`: more nodes to ghost. With x-ray on, a tap goes through ghosted parts to the first solid part behind. No `xray` → no eye button for that object. `view` is optional.
+- `xray.ghost`: part ids that turn see-through (one light ghost material) with the eye button; `xray.nodes`: more nodes to ghost. With x-ray on, a tap goes through ghosted parts to the first solid part behind. No `xray` → no eye button for that object.
+- `xray.variant`: `{"model":"skeleton.glb","parts":[…]}` – instead of ghosting, the eye button cross-fades to a second model with its own part list (dinosaur → skeleton). It must be built in the same coordinates as `model` (same place and size); it shares its floor shadow and home view. Always opens on the outside.
+- `view` is optional.
 - Node names: three.js removes `.` and turns spaces into `_` (`arm.003` → `arm003`), so `match` regexes use the cleaned names; clip names in `clip.clips` keep their dots.
 
 ## Offline
@@ -50,6 +54,7 @@ Compress a model: `npx @gltf-transform/cli dedup in.glb a.glb && npx @gltf-trans
 
 ## Model scripts (need GT_DIR = a folder with @gltf-transform, meshoptimizer, draco3dgltf, sharp; default `../research/tools`)
 `tools/fix-car.mjs` (car: plate texture in the file, logos out, front wheels straight) · `tools/build-rover.mjs` (NASA Perseverance + Ingenuity → `objects/rover/model.glb`) · `tools/make-icons.mjs` (app icons from `tools/icon-A.png`) · `tools/look.mjs <id> out.png '<shots>'` (debug render sheet: colour nodes, tap, take pictures) · `tools/parts-info.mjs <id>` (each part's centre and size, for choosing `view` presets).
+· `tools/build-dino.mjs <folder with the 2 downloads>` (one-piece skinned models → named parts on the same bones + skeleton in the same place)
 
 ## Tests
-`source "<…>/_cong-cu/pw-env.sh"` then `node tools/test.mjs [--obj car|rover] [--url https://minhtranlab.github.io/kham-pha/] [--out folder] [--quick] [--only first,names,moves,special,camera,xray,offline]`.
+`source "<…>/_cong-cu/pw-env.sh"` then `node tools/test.mjs [--obj car|rover|dino] [--inside: the eye-button model] [--url https://minhtranlab.github.io/kham-pha/] [--out folder] [--quick] [--only first,names,moves,special,camera,swap,xray,offline,prefetch]`.

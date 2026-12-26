@@ -1,0 +1,60 @@
+{
+  "id": "dino",
+  "name": {"vi": "Khủng long", "en": "Dinosaur"},
+  "model": "model.glb",
+  "credit": "Khủng long: “Triceratops Horridus” của IagoMendez (sketchfab.com/IagoMendez), giấy phép CC BY 4.0, đã nén, chia vùng và làm lại mắt. Bộ xương: “Animated triceratops skeleton” của Zacxophone, CC0.",
+  "parts": [
+    {"id": "horns", "vi": "Sừng", "en": "Horns", "match": ["^horns_"],
+     "action": {"type": "open", "nodes": "^b_neck$", "pivot": "node", "axis": "x", "angle": 13, "up": 0.6, "hold": 0.5, "down": 0.9, "sub": [
+       {"nodes": "^b_head$", "type": "open", "pivot": "node", "axis": "x", "angle": 17, "up": 0.6, "hold": 0.5, "down": 0.9}]},
+     "children": [
+       {"id": "brow", "vi": "Sừng trên mắt", "en": "Brow horns", "match": ["^horns_brow$"]},
+       {"id": "nose", "vi": "Sừng mũi", "en": "Nose horn", "match": ["^horns_nose$"]}
+     ]},
+    {"id": "eye", "vi": "Mắt", "en": "Eye", "match": ["^eye_"], "unit": "^eye_([LR])"},
+    {"id": "beak", "vi": "Mỏ", "en": "Beak", "match": ["^beak$"],
+     "action": {"type": "turn", "nodes": "^b_jaw$", "pivot": "node", "axis": "x", "angle": 14, "times": 2, "duration": 3}},
+    {"id": "frill", "vi": "Tấm khiên cổ", "en": "Frill", "match": ["^frill$"]},
+    {"id": "head", "vi": "Đầu", "en": "Head", "match": ["^head$"],
+     "action": {"type": "swing", "nodes": "^b_(neck|head)$", "pivot": "node", "axis": "x", "angle": 10, "times": 2, "duration": 2.8}},
+    {"id": "neck", "vi": "Cổ", "en": "Neck", "match": ["^neck$"]},
+    {"id": "back", "vi": "Lưng", "en": "Back", "match": ["^back$"]},
+    {"id": "belly", "vi": "Bụng", "en": "Belly", "match": ["^belly$"],
+     "action": {"type": "morph", "target": "breath", "times": 2, "duration": 4.4}},
+    {"id": "frontleg", "vi": "Chân trước", "en": "Front leg", "match": ["^frontleg_"], "unit": "^frontleg_([LR])",
+     "action": {"type": "open", "nodes": "^b_fore1_$1$", "pivot": "node", "axis": "x", "angle": -22, "up": 0.7, "hold": 0.3, "down": 0.7, "sub": [
+       {"nodes": "^b_fore2_$1$", "type": "open", "pivot": "node", "axis": "x", "angle": 58, "up": 0.7, "hold": 0.3, "down": 0.7}]},
+     "children": [{"id": "toes", "vi": "Ngón chân", "en": "Toes", "match": ["_toes$"]}]},
+    {"id": "backleg", "vi": "Chân sau", "en": "Back leg", "match": ["^backleg_"], "unit": "^backleg_([LR])",
+     "action": {"type": "open", "nodes": "^b_hind1_$1$", "pivot": "node", "axis": "x", "angle": -24, "up": 0.7, "hold": 0.3, "down": 0.7, "sub": [
+       {"nodes": "^b_hind2_$1$", "type": "open", "pivot": "node", "axis": "x", "angle": 48, "up": 0.7, "hold": 0.3, "down": 0.7}]},
+     "children": [{"id": "toes", "vi": "Ngón chân", "en": "Toes", "match": ["_toes$"]}]},
+    {"id": "tail", "vi": "Đuôi", "en": "Tail", "match": ["^tail$"],
+     "action": {"type": "turn", "nodes": "^b_tail[2-9]$", "pivot": "node", "axis": "y", "angle": 7, "times": 2, "duration": 4}},
+    {"id": "skin", "vi": "Da", "en": "Skin", "match": ["^skin$"], "glow": "^(?!eye_[LR]$)"}
+  ],
+  "xray": {"variant": {
+    "model": "skeleton.glb",
+    "tapPad": 16,
+    "parts": [
+      {"id": "horns", "vi": "Sừng", "en": "Horns", "match": ["^horns_"],
+       "children": [
+         {"id": "brow", "vi": "Sừng trên mắt", "en": "Brow horns", "match": ["^horns_brow$"]},
+         {"id": "nose", "vi": "Sừng mũi", "en": "Nose horn", "match": ["^horns_nose$"]}
+       ]},
+      {"id": "beak", "vi": "Mỏ", "en": "Beak", "match": ["^beak_"],
+       "action": {"type": "swing", "nodes": "^headbot_010$", "pivot": "node", "axis": "x", "angle": -16, "times": 3, "duration": 2.4}},
+      {"id": "frill", "vi": "Tấm khiên cổ", "en": "Frill", "match": ["^frill$"]},
+      {"id": "skull", "vi": "Hộp sọ", "en": "Skull", "match": ["^skull"],
+       "action": {"type": "clip", "clips": "^Roar$", "back": false, "speed": 1.1},
+       "children": [{"id": "socket", "vi": "Hốc mắt", "en": "Eye socket", "match": ["^skull_socket$"]}]},
+      {"id": "ribs", "vi": "Xương sườn", "en": "Ribs", "match": ["^ribs$"]},
+      {"id": "backbone", "vi": "Xương sống", "en": "Backbone", "match": ["^backbone$"]},
+      {"id": "frontleg", "vi": "Xương chân trước", "en": "Front leg bones", "match": ["^frontleg_"], "unit": "^frontleg_([LR])"},
+      {"id": "backleg", "vi": "Xương chân sau", "en": "Back leg bones", "match": ["^backleg_"], "unit": "^backleg_([LR])"},
+      {"id": "hip", "vi": "Xương chậu", "en": "Hip bone", "match": ["^hip$"]},
+      {"id": "tail", "vi": "Xương đuôi", "en": "Tail bones", "match": ["^tail$"],
+       "action": {"type": "turn", "nodes": "^Tail0(01|0[2-9]|1[0-8])_", "pivot": "node", "axis": "y", "angle": 3, "times": 2, "duration": 4}}
+    ]}},
+  "view": {"dir": [1, 0.32, 1.05], "distance": 0.8, "targetY": 0.45}
+}

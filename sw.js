@@ -5,7 +5,7 @@
 // offline after the first open on wifi. A model already being downloaded is never fetched a second time.
 // FILES, MODELS and VERSION are rewritten by `node tools/update-sw.mjs` (VERSION = hash of all
 // files): any change gives a new shell cache; a model is fetched again only if its own hash changed.
-const VERSION = '39413f0fbd';
+const VERSION = 'e58016f57e';
 const FILES = [
   './',
   'icons/icon-180.png',
@@ -21,6 +21,8 @@ const FILES = [
   'manifest.webmanifest',
   'objects/car/config.json',
   'objects/car/thumb.png',
+  'objects/dino/config.json',
+  'objects/dino/thumb.png',
   'objects/rover/config.json',
   'objects/rover/thumb.png',
   'vendor/fonts/nunito-latin-900-normal.woff2',
@@ -35,6 +37,8 @@ const FILES = [
 ];
 const MODELS = {
   'objects/car/model.glb': '0c236f6dc7',
+  'objects/dino/model.glb': '62d0a59e30',
+  'objects/dino/skeleton.glb': '372c2903b5',
   'objects/rover/model.glb': '591a376df4',
 };
 const CACHE = 'kham-pha-' + VERSION;

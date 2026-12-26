@@ -16,6 +16,16 @@
   The rover's own paint carries the NASA insignia, the JPL logo and the name “Perseverance”, as on the real rover; no logo was added.
   `objects/rover/thumb.png` is a render of this model.
 
+- **Dinosaur, living** (`objects/dino/model.glb`): this work is based on “Triceratops Horridus”
+  (https://sketchfab.com/3d-models/triceratops-horridus-cb7bad2c70dc4748a9c58ef9db5fce5e) by **IagoMendez**
+  (https://sketchfab.com/IagoMendez), licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  Changes (`tools/build-dino.mjs`): fewer triangles, cut into named body parts on the same bones, WebP textures, meshopt;
+  new eyeballs (drawn for this app), a breathing shape for the belly; parts move or light up in the app.
+  `objects/dino/thumb.png` is a render of this model.
+- **Dinosaur, skeleton** (`objects/dino/skeleton.glb`): “Animated triceratops skeleton”
+  (https://sketchfab.com/3d-models/animated-triceratops-skeleton-06cb55f941d94dc8b95ac46f92d89e7c) by **Zacxophone**
+  (https://sketchfab.com/Zacxophone), CC0 1.0. Changes: posed standing, cut into named bones, only the “Roar” clip kept, compressed.
+
 ## Code and fonts
 - **three.js** r169 (`vendor/three/`), MIT licence – see `vendor/three/LICENSE`.
 - **Nunito** 900 (`vendor/fonts/`, via @fontsource/nunito 5.3.1), SIL Open Font License 1.1 – see `vendor/fonts/OFL.txt`.

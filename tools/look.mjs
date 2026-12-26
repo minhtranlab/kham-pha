@@ -11,12 +11,12 @@ import { chromium, sleep } from './pw.mjs';
 
 const [id, out, json] = process.argv.slice(2);
 const shots = JSON.parse(json);
-const srv = await serve(8791);
+const srv = await serve(+process.env.PORT || 8791);
 const browser = await chromium();
 const page = await browser.newPage({ viewport: { width: 600, height: 420 }, deviceScaleFactor: 1 });
 page.on('pageerror', e => console.log('pageerror', String(e)));
 page.on('console', m => console.log('console:', m.text()));
-await page.goto(`http://localhost:8791/#${id}`);
+await page.goto(`http://localhost:${process.env.PORT || 8791}/#${id}`);
 await page.waitForSelector(`body[data-ready="${id}"]`, { timeout: 120000 });
 await page.addStyleTag({ content: '#obj>*:not(#stage){display:none!important}' });
 const bufs = [];

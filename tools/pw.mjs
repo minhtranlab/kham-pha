@@ -9,6 +9,7 @@ export async function chromium() {
   const pw = await import(pathToFileURL(join(dir, 'node_modules/playwright/index.mjs')).href);
   return pw.chromium.launch({
     headless: true,
+    ...(process.env.PW_CHROME ? { executablePath: process.env.PW_CHROME } : {}), // another Chromium than Playwright's own
     args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--mute-audio'],
   });
 }

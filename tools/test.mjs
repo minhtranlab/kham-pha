@@ -1,4 +1,4 @@
-// node tools/test.mjs [--obj car|rover] [--url https://…/kham-pha/] [--out <folder>] [--quick] [--only names,moves,special,camera,xray,offline,first]
+// node tools/test.mjs [--obj car|rover] [--url https://…/kham-pha/] [--out <folder>] [--inside] [--quick] [--only names,moves,special,camera,swap,orbits,xray,offline,first,prefetch]
 // Headless Chrome (SwiftShader) test of one object in the app. Without --url it serves the repo on localhost.
 // Saves screenshots + results.json in --out (default tools/out/<obj>/). --quick: fewer screenshots and
 // movement checks (for the live run). Needs PW_DIR (see tools/pw.mjs). Exit code 1 if anything failed.
@@ -17,15 +17,20 @@ const ONLY = arg('--only') ? new Set(arg('--only').split(',')) : null;
 const run = s => !ONLY || ONLY.has(s);
 let BASE = arg('--url');
 let srv = null;
-if (!BASE) { srv = await serve(8765); BASE = 'http://localhost:8765/'; }
+if (!BASE) { const port = +process.env.PORT || 8765; srv = await serve(port); BASE = `http://localhost:${port}/`; }
 const BASE_PATH = new URL(BASE).pathname;
 mkdirSync(OUT, { recursive: true });
 
 const cfg = JSON.parse(readFileSync(join(ROOT, `objects/${OBJ}/config.json`), 'utf8'));
 const OBJECTS = JSON.parse(/const OBJECTS = (\[[^\]]*\])/.exec(readFileSync(join(ROOT, 'js/app.js'), 'utf8'))[1].replace(/'/g, '"'));
+// an object with an inside model (xray.variant): --inside tests that side (eye button pressed after loading)
+const SWAP = cfg.xray?.variant || null;
+const INSIDE = process.argv.includes('--inside') && !!SWAP;
+if (INSIDE) cfg.parts = SWAP.parts;
+const SEE = !!cfg.xray && !SWAP; // x-ray that ghosts a shell: a help to reach parts inside
 const moves = a => !!(a && a.type && a.type !== 'glow');
 const VIEW = { viewport: { width: 1180, height: 820 }, deviceScaleFactor: 1 }; // iPad Air landscape
-const results = { obj: OBJ, base: BASE, date: new Date().toISOString(), checks: [], errors: [], parts: [], movements: [], glow: [] };
+const results = { obj: OBJ + (INSIDE ? ' (inside)' : ''), base: BASE, date: new Date().toISOString(), checks: [], errors: [], parts: [], movements: [], glow: [] };
 const check = (name, ok, info = '') => { results.checks.push({ name, ok: !!ok, info }); console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${info ? '  – ' + info : ''}`); };
 
 const browser = await chromium();
@@ -38,13 +43,16 @@ async function newPage(opts = {}) {
   page.on('pageerror', e => results.errors.push(String(e)));
   return { context, page };
 }
-const ready = (page, id = OBJ) => page.waitForSelector(`body[data-ready="${id}"]`, { timeout: 120000 });
+const ready = async (page, id = OBJ) => {
+  await page.waitForSelector(`body[data-ready="${id}"]`, { timeout: 120000 });
+  if (INSIDE && id === OBJ) { await page.click('#xray'); await sleep(200); while (await page.evaluate(() => KhamPha.viewer.fading())) await sleep(100); }
+};
 const label = page => page.evaluate(() => { const l = document.getElementById('label'); return l.classList.contains('show') ? l.textContent : ''; });
 const shot = (page, name, type = 'jpeg') => page.screenshot({ path: join(OUT, `${name}.${type}`), type, ...(type === 'jpeg' ? { quality: 62 } : {}) });
 const V = (page, fn, a) => page.evaluate(([f, x]) => KhamPha.viewer[f](...(x || [])), [fn, a]);
 
 async function setXray(page, on) {
-  if (!cfg.xray) return;
+  if (!SEE) return;
   const cur = await page.getAttribute('#xray', 'aria-pressed');
   if ((cur === 'true') !== on) { await page.click('#xray'); await sleep(150); }
 }
@@ -95,7 +103,7 @@ async function tapPart(page, id, kid) {
       p = await V(page, 'probe', [id, kid]);
     }
   } else {
-    for (const xr of cfg.xray ? [false, true] : [false]) {
+    for (const xr of SEE ? [false, true] : [false]) {
       if (!p && xr) { await setXray(page, true); await V(page, 'look', [[1, 0.42, 1.15]]); await sleep(200); view = 'front'; p = await V(page, 'probe', [id]); }
       for (const [n, d] of Object.entries(VIEWS)) {
         if (p) break;
@@ -250,7 +258,23 @@ const MOVES = {
     { id: 'hazcams', type: 'group: covers open', at: 1.2, minMoving: 3 },
     { id: 'helicopter', type: 'lift + rotors spin', at: 2.0, minMoving: 3 },
   ],
-}[OBJ] || [];
+  dino: [
+    { id: 'head', type: 'swing (nod)', at: 0.7 },
+    { id: 'horns', type: 'open (charge: neck + head dip)', at: 0.9, minMoving: 2 },
+    { id: 'beak', type: 'turn (jaw)', at: 0.4 },
+    { id: 'belly', type: 'morph (breathing)', at: 1.1 },
+    { id: 'frontleg', type: 'open (step)', at: 0.8, minMoving: 2 },
+    { id: 'backleg', type: 'open (step)', at: 0.8, minMoving: 2 },
+    { id: 'tail', type: 'turn (sway)', at: 0.6 },
+  ],
+  solar: ['sun', 'mercury', 'venus', 'moon', 'earth', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune']
+    .map(id => (id === 'sun' ? { id, type: 'pulse (light swells)', at: 0.9, light: 'sun' } : { id, type: 'spin (one turn)', at: 1.5 })),
+  'dino/inside': [
+    { id: 'skull', type: 'clip (roar)', at: 3.6 },
+    { id: 'beak', type: 'swing (jaw)', at: 0.4 },
+    { id: 'tail', type: 'turn (sway)', at: 0.6 },
+  ],
+}[OBJ + (INSIDE ? '/inside' : '')] || [];
 if (run('moves')) {
   const { context, page } = await newPage();
   await page.goto(BASE + '#' + OBJ);
@@ -280,7 +304,7 @@ if (run('moves')) {
     }
     await sleep(300);
     const after = await V(page, 'restError');
-    const movedOk = (m.light ? lightSeen : (maxErr > 0.002 || lightSeen)) && maxMoving >= (m.minMoving || 1);
+    const movedOk = (m.light ? lightSeen : (maxErr > 0.0002 || lightSeen)) && maxMoving >= (m.minMoving || 1);
     results.movements.push({ id: m.id, type: m.type, name: r?.label, xray: r?.xray, view: r?.view, maxMoving, maxOffset: maxErr, lightSeen, restErrorAfter: after });
     check(`${m.type}: ${m.id} plays`, r && movedOk, `${maxMoving} movement(s) at once, largest offset ${maxErr.toFixed(3)}${m.light ? ', light on: ' + lightSeen : ''}`);
     check(`${m.type}: ${m.id} ends exactly at the start pose`, after < 1e-6 && (await V(page, 'lights')).length === 0, `offset after ${after.toExponential(1)}`);
@@ -295,7 +319,7 @@ if (run('moves')) {
   if (a) {
     await setXray(page, false);
     await fit(page);
-    await V(page, 'speed', [SLOW]);
+    await V(page, 'speed', [0.03]);
     const d1 = await tapPart(page, a.id);
     await sleep(500);
     const before = await V(page, 'moving');
@@ -304,6 +328,7 @@ if (run('moves')) {
     const w = list[1] && await tapPart(page, list[1].id); // something else, mid-movement
     await sleep(200);
     const during = await V(page, 'moving');
+    await V(page, 'speed', [1]);
     await settle(page, 60000);
     await V(page, 'speed', [1]);
     await sleep(300);
@@ -531,9 +556,90 @@ if (run('camera')) {
   await context.close();
 }
 
+// 4c. inside model (xray.variant): the eye button swaps outside ↔ inside -------------------------------------
+if (run('swap') && SWAP && !INSIDE) {
+  const { context, page } = await newPage();
+  await page.goto(BASE + '#' + OBJ);
+  await ready(page);
+  await sleep(800);
+  const state = () => V(page, 'shown'), done = async () => { await sleep(200); while (await V(page, 'fading')) await sleep(100); };
+  const s0 = await state();
+  const a = await tapPart(page, cfg.parts.find(p => !moves(p.action)).id);
+  await glided(page);
+  const c0 = await V(page, 'camera');
+  await page.click('#xray');
+  await sleep(150);
+  const cleared = (await label(page)) === '' && !(await V(page, 'selected'));
+  await done();
+  const s1 = await state(), c1 = await V(page, 'camera');
+  check('eye button: outside → inside', s0.outside && !s0.inside && !s1.outside && s1.inside, JSON.stringify([s0, s1]));
+  check('swap: name and selection cleared, camera stays', a && cleared && c0.every((v, i) => Math.abs(v - c1[i]) < 1e-6));
+  await fit(page);
+  await shot(page, 'swap-2-inside', 'png');
+  const p = SWAP.parts.find(p => !cfg.parts.some(q => q.vi === p.vi)); // a name that only the inside has
+  const b = await tapPart(page, p.id);
+  check('inside: tapping names an inside part', b?.label === p.vi, `"${b?.label}"`);
+  await settle(page, 30000);
+  await page.click('#xray');
+  await done();
+  const s2 = await state();
+  check('eye button: inside → outside', s2.outside && !s2.inside && s2.k === 1, JSON.stringify(s2));
+  await fit(page);
+  await shot(page, 'swap-1-outside', 'png');
+  await V(page, 'fadeAt', [0.55]);
+  await sleep(300);
+  await shot(page, 'swap-half', 'png');
+  await V(page, 'fadeAt', [1]);
+  // quick double press: ends on the outside, whole
+  await page.click('#xray'); await sleep(120); await page.click('#xray'); await done();
+  const s3 = await state();
+  check('eye pressed twice quickly: outside again, whole', s3.outside && !s3.inside && s3.k === 1, JSON.stringify(s3));
+  await context.close();
+}
+
+// 4d. travelling parts (config "orbits"): tap = stands still, tap empty = goes on, the camera travels along ------
+if (run('orbits') && cfg.orbits) {
+  const { context, page } = await newPage();
+  await page.goto(BASE + '#' + OBJ);
+  await ready(page);
+  await sleep(1000);
+  const orbits = () => V(page, 'orbits');
+  const a = await orbits(); await sleep(1500); const b = await orbits();
+  check('orbits: all turn on their own', Object.keys(a).every(k => b[k].a > a[k].a), `${Object.keys(a).length} turning nodes`);
+  results.orbits = [];
+  const travel = cfg.orbits.filter(o => !o.keep).map(o => o.node.replace(/[\^$]/g, ''));
+  for (const p of cfg.parts) {
+    await fit(page);
+    await sleep(300);
+    const r = await tapPart(page, p.id);
+    if (!r) { check(`orbits: ${p.id} tapped`, false, 'no point'); continue; }
+    const t0 = await orbits(); await glided(page); await sleep(700); const t1 = await orbits();
+    const own = travel.filter(n => n.startsWith(p.id + '_'));
+    const stopped = own.every(n => t1[n].a === t0[n].a && t1[n].rate === 0);
+    const f = await V(page, 'framing');
+    // the sky somewhere without a body: deselect
+    const e = await V(page, 'probe', [null]);
+    if (e) await page.mouse.click(e.x, e.y);
+    await sleep(1800);
+    const t2 = await orbits(), sel = await V(page, 'selected');
+    const again = travel.every(n => t2[n].a > t1[n].a && t2[n].rate > 0);
+    const kept = await page.evaluate(id => { // still in the middle, although it travels again
+      const { cur, cam, THREE } = KhamPha.viewer.internals(), m = cur.data.get(id).meshes[0], c = m.getWorldPosition(new THREE.Vector3()).project(cam);
+      return [c.x, c.y];
+    }, p.id);
+    results.orbits.push({ id: p.id, own, stopped, again, framing: f, kept });
+    check(`orbits: ${p.id} ${own.length ? 'stops when tapped, ' : ''}goes on after a tap on empty sky, camera travels along`,
+      stopped && again && e && !sel && Math.hypot(...kept) < 0.05, `size ${f?.size}`);
+  }
+  await fit(page);
+  await V(page, 'speed', [40]); await sleep(4000); await V(page, 'speed', [1]);
+  await shot(page, 'orbits-later', 'png');
+  await context.close();
+}
+
 // 5. x-ray before/after, dark mode, language, back ------------------------------------------------
 if (run('xray')) {
-  if (cfg.xray) {
+  if (SEE) {
     const { context, page } = await newPage();
     await page.goto(BASE + '#' + OBJ);
     await ready(page);

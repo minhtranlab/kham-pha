@@ -4,7 +4,7 @@ import { initSpeech, say } from './speech.js';
 
 // Objects on the home screen, in order. A new object = folder objects/<id>/ + its id here
 // (then run `node tools/update-sw.mjs` so it is cached for offline use).
-const OBJECTS = ['car', 'rover'];
+const OBJECTS = ['car', 'rover', 'dino'];
 
 const LANG_KEY = 'khampha.lang';
 const SW_WAIT_MS = 6000;
@@ -79,6 +79,11 @@ function show(item) {
   hideTimer = setTimeout(() => lb.classList.remove('show'), LABEL_MS);
 }
 
+function toggleXray(on) {
+  xray = on;
+  $('xray').setAttribute('aria-pressed', String(on));
+}
+
 function setProgress(f) {
   $('loadbar').style.width = Math.round(Math.min(1, f) * 100) + '%';
 }
@@ -109,6 +114,7 @@ async function openObject(id) {
     $('credit').textContent = cfg.credit || '';
     $('xray').hidden = !cfg.xray; // no x-ray for this object: no eye button
     viewer ??= createViewer($('stage'), { onPick: show, onProgress: setProgress });
+    if (cfg.xray?.variant) toggleXray(false); // outside first, whatever the last object showed
     viewer.setXray(xray);
     await swReady;
     await viewer.open(id, `objects/${id}/`, cfg);
@@ -152,8 +158,7 @@ $('fen').addEventListener('click', () => setLang('en'));
 $('back').addEventListener('click', () => { location.hash = '#home'; });
 $('fit').addEventListener('click', () => viewer?.fitAll());
 $('xray').addEventListener('click', () => {
-  xray = !xray;
-  $('xray').setAttribute('aria-pressed', String(xray));
+  toggleXray(!xray);
   viewer?.setXray(xray);
 });
 $('info').addEventListener('click', () => $('credit').classList.toggle('show'));

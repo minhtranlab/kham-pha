@@ -20,6 +20,7 @@ const KID_MIN = 0.1;         // a sub-piece smaller than this on screen gets a c
 const GHOST_OPACITY = 0.1;   // x-ray shell: one light, even see-through material
 const GLASS_OPACITY = 0.35;  // transmission is too heavy for iPad: plain see-through glass instead
 const HL_OPACITY = 1.15;     // amber overlay (× glow level): shows on any material, glass and metal included
+const FADE_MS = 800;         // eye button on an object with an inside model: the outside fades away / back
 const DEFAULT_VIEW = { dir: [1, 0.42, 1.15], distance: 0.8, targetY: 0.42 };
 
 const regexes = list => (list || []).map(s => new RegExp(s));
@@ -112,9 +113,12 @@ function overlay(o) {
   const side = [].concat(o.material)[0]?.side ?? THREE.FrontSide;
   const mat = new THREE.MeshBasicMaterial({ color: AMBER, transparent: true, opacity: 0, depthWrite: false, side,
     polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
+  if (o.userData.shaped) mat.map = [].concat(o.material)[0].map; // glow in the shape of the texture (clouds)
   let hl;
   if (o.isSkinnedMesh) { hl = new THREE.SkinnedMesh(o.geometry, mat); hl.bind(o.skeleton, o.bindMatrix); hl.bindMode = o.bindMode; }
   else hl = new THREE.Mesh(o.geometry, mat);
+  if (o.morphTargetInfluences) hl.morphTargetInfluences = o.morphTargetInfluences; // breathes along with its mesh
+  hl.frustumCulled = o.frustumCulled;
   hl.renderOrder = 10;
   hl.raycast = () => {};
   hl.visible = false;
@@ -132,7 +136,7 @@ function emit(o, k, light) {
     const hl = overlay(o);
     hl.visible = (k > 0 || g > 0) && o.visible;
     hl.material.color.set(g > 0 && !(k > 0) ? light.color : AMBER);
-    hl.material.opacity = Math.min(0.9, (k > 0 ? k : g * 0.6) * HL_OPACITY);
+    hl.material.opacity = Math.min(0.9, (k > 0 ? k * (o.userData.shaped ? 2 : 1) : g * 0.6) * HL_OPACITY);
     if (g > 0) return;
   }
   for (const m of [].concat(o.material)) {
@@ -203,6 +207,13 @@ function restPose(root, cfg, clips) {
   root.updateMatrixWorld(true);
 }
 
+// Nodes whose name matches `re`; "$1" in it stands for the piece of the unit ("leg:L" → "L").
+function nodesOf(root, re, key) {
+  const r = new RegExp(re.replace(/\$1/g, key.split(':')[1] ?? '')), out = [];
+  root.traverse(n => { if (n !== root && n.name && !n.userData.overlay && r.test(n.name)) out.push(n); });
+  return out;
+}
+
 const isBelow = (n, top) => { for (let p = n.parent; p; p = p.parent) if (p === top) return true; return false; };
 
 function softShadow(w, d) {
@@ -218,6 +229,42 @@ function softShadow(w, d) {
     new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false }));
   m.rotation.x = -Math.PI / 2;
   m.position.y = 0.002;
+  m.raycast = () => {};
+  return m;
+}
+
+// "space" (config): plain dark background + faint fixed stars for one object; everything else keeps the app's grey.
+function makeStars(n) {
+  const pos = [], col = [];
+  let seed = 7;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < n; i++) {
+    const z = rnd() * 2 - 1, a = rnd() * 2 * Math.PI, r = Math.sqrt(1 - z * z), b = 0.18 + 0.6 * rnd() ** 4;
+    pos.push(r * Math.cos(a) * 300, z * 300, r * Math.sin(a) * 300);
+    col.push(b, b, b * (1 + 0.12 * rnd()));
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  const p = new THREE.Points(g, new THREE.PointsMaterial({ size: 1.6, sizeAttenuation: false, vertexColors: true, depthWrite: false, toneMapped: false }));
+  p.frustumCulled = false;
+  p.raycast = () => {};
+  p.renderOrder = -10;
+  return p;
+}
+
+// "halos" (config): soft light around a round node (a sun's glare, a thin air layer).
+function makeHalo({ color, size = 2, inner = 0.4, opacity = 0.8 }, radius) {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 256;
+  const cx = cv.getContext('2d'), c = new THREE.Color(color), rgb = `${c.r * 255 | 0},${c.g * 255 | 0},${c.b * 255 | 0}`;
+  const g = cx.createRadialGradient(128, 128, 128 * inner, 128, 128, 128);
+  for (let i = 0; i <= 8; i++) g.addColorStop(i / 8, `rgba(${rgb},${(1 - i / 8) ** 2.4})`);
+  cx.fillStyle = g;
+  cx.fillRect(0, 0, 256, 256);
+  const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(cv), blending: THREE.AdditiveBlending, transparent: true, opacity, depthWrite: false, toneMapped: false }));
+  m.scale.setScalar(radius * 2 * size);
+  m.userData.halo = { opacity, r: radius * size };
   m.raycast = () => {};
   return m;
 }
@@ -255,6 +302,7 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
   const loaded = new Map(); // id → Promise<object state>
   const ray = new THREE.Raycaster();
   let cur = null, sel = null, camAnim = null, xray = false;
+  let main = null, fade = null; // main: the open object (cur = the side of it that shows); fade: running swap
   // movement clock (ms); runs at `speed` × real time – tests slow it down to take pictures mid-movement
   const clock = { t: 0, last: null, speed: 1 };
 
@@ -267,21 +315,26 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
   }
   new ResizeObserver(resize).observe(wrap);
 
-  function build(root, cfg, base, clips = []) {
+  // outer: the outside object this one is the inside of (xray.variant) – same frame, size and floor shadow
+  function build(root, cfg, base, clips = [], outer = null) {
     const C = compile(cfg);
     const o = { cfg, C, root, clips, group: new THREE.Group(), meshes: [], units: new Map(), markers: new Map() };
     o.group.add(root);
     restPose(root, cfg, clips);
     let box = new THREE.Box3().setFromObject(root);
     const c = box.getCenter(new THREE.Vector3());
-    root.position.set(-c.x, -box.min.y, -c.z); // centre on the floor
+    if (outer) root.position.copy(outer.root.position);
+    else root.position.set(-c.x, -box.min.y, -c.z); // centre on the floor
     root.updateMatrixWorld(true);
     box = new THREE.Box3().setFromObject(root);
     o.size = box.getSize(new THREE.Vector3());
     o.maxDim = Math.max(o.size.x, o.size.y, o.size.z);
     o.radius = box.getBoundingSphere(new THREE.Sphere()).radius;
-    o.shadow = softShadow(o.size.x * 1.5, o.size.z * 1.5);
-    o.group.add(o.shadow);
+    if (outer) for (const k of ['size', 'maxDim', 'radius', 'shadow']) o[k] = outer[k];
+    else o.shadow = softShadow(o.size.x * 1.5, o.size.z * 1.5);
+    o.holder = outer ? outer.holder : new THREE.Group(); // what stands in the scene: outside + inside + shadow
+    o.holder.add(o.group);
+    if (!outer) o.holder.add(o.shadow);
 
     root.traverse(m => {
       if (!m.isMesh) return;
@@ -289,6 +342,8 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
       if (info?.hide) { m.visible = false; return; }
       m.material = Array.isArray(m.material) ? m.material.map(prepMaterial) : prepMaterial(m.material);
       m.userData.info = info;
+      m.userData.shaped = !!(info?.kid ?? info?.part)?.shaped;
+      if (m.isSkinnedMesh) m.frustumCulled = false; // bones carry it out of its rest-pose bounds
       if (info?.part.dim != null) for (const mat of [].concat(m.material)) { // lights look off at rest
         const b = mat.userData.base;
         b.full = b.ei;
@@ -310,35 +365,72 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
       const part = meshes[0].userData.info.part;
       const box = new THREE.Box3();
       meshes.forEach(m => box.expandByObject(m));
-      const u = { part, meshes, box, center: box.getCenter(new THREE.Vector3()), nodes: moveNodes(meshes, part, root), kidBox: new Map() };
+      const u = { part, meshes, box, center: box.getCenter(new THREE.Vector3()), nodes: part.action?.nodes ? nodesOf(root, part.action.nodes, key) : moveNodes(meshes, part, root), kidBox: new Map() };
+      if (part.glow) { // glows with other meshes too (a skin: the whole body)
+        u.glow = find(new RegExp(part.glow));
+        u.glow.forEach(m => box.expandByObject(m));
+      }
       for (const m of meshes) { // rest-pose box of each sub-piece (camera framing on the second tap)
         const kid = m.userData.info.kid;
         if (kid) { if (!u.kidBox.has(kid)) u.kidBox.set(kid, new THREE.Box3()); u.kidBox.get(kid).expandByObject(m); }
       }
       u.nodes.forEach(restOf);
-      u.rig = rigFor(part.action, u, { root, center: o.center, find, clips: o.clips });
+      u.rig = rigFor(part.action, u, { root, center: o.center, find, clips: o.clips, meshes: o.meshes });
       o.data.set(key, u);
     }
     // "sub" movements of an action: extra units made of other nodes, keyed "<unit>~<i>", played with it
     for (const [key, u] of [...o.data]) {
       (u.part.action?.sub || []).forEach((sub, i) => {
-        const re = new RegExp(sub.nodes);
-        const nodes = [];
-        root.traverse(n => { if (n.name && re.test(n.name) && !nodes.some(t => n.parent && isBelow(n, t))) nodes.push(n); });
+        const nodes = nodesOf(root, sub.nodes, key).filter((n, _, all) => !all.some(t => isBelow(n, t)));
         const meshes = [];
         nodes.forEach(n => n.traverse(m => { if (m.isMesh && !m.userData.overlay) meshes.push(m); }));
-        if (!meshes.length) return;
+        if (!nodes.length) return;
         const box = new THREE.Box3();
         meshes.forEach(m => box.expandByObject(m));
+        if (box.isEmpty()) box.copy(u.box); // bones carry no mesh of their own
         const su = { part: { ...u.part, action: sub }, meshes, box, center: box.getCenter(new THREE.Vector3()), nodes };
         nodes.forEach(restOf);
-        su.rig = rigFor(sub, su, { root, center: o.center, find, clips: o.clips });
+        su.rig = rigFor(sub, su, { root, center: o.center, find, clips: o.clips, meshes: o.meshes });
         o.data.set(key + '~' + i, su);
       });
     }
     o.player = createPlayer(o.data);
     o.allNodes = [...new Set([...o.data.values()].flatMap(u => [...u.nodes, ...(u.rig?.nodes || []), ...(u.rig?.tracks || []).map(t => t.node)]))];
     o.lit = new Set();
+    // "orbits": nodes that turn all the time about their own y axis, one round in `period` seconds. While a
+    // part that travels is selected they all stand still (nothing passes in front of it), except "keep" (a body
+    // turning about itself) and "free" (a moon: stops only when it is the selected one);
+    // "boost": times faster while the selected sub-piece is on it; "face": while its part is selected it turns
+    // until that node looks at the camera, and waits there.
+    o.orbits = (cfg.orbits || []).flatMap(c => nodesOf(root, c.node, '').map(n => ({
+      ...c, n, q: n.quaternion.clone(), a: 0, rate: 1, faceNode: c.face ? nodesOf(root, c.face, '')[0] : null })));
+    o.guides = cfg.guides ? o.meshes.filter(m => new RegExp(cfg.guides).test(m.name)) : [];
+    o.haloes = [];
+    for (const h of cfg.halos || []) for (const n of nodesOf(root, h.node, '')) {
+      n.geometry.computeBoundingSphere();
+      const s = makeHalo(h, n.geometry.boundingSphere.radius * n.getWorldScale(new THREE.Vector3()).x);
+      n.parent.add(s);
+      o.haloes.push(s);
+    }
+    // A ray through a skinned mesh works every bone out again for every triangle (slow on an iPad): while the object
+    // is at rest a plain copy of the rest pose is hit instead.
+    for (const m of o.meshes) {
+      if (!m.isSkinnedMesh) continue;
+      const g = new THREE.BufferGeometry(), n = m.geometry.attributes.position.count, a = new Float32Array(n * 3), v = new THREE.Vector3();
+      for (let i = 0; i < n; i++) m.getVertexPosition(i, v).toArray(a, i * 3);
+      g.setAttribute('position', new THREE.BufferAttribute(a, 3));
+      g.setIndex(m.geometry.index);
+      const still = new THREE.Mesh(g, m.material);
+      m.raycast = (r, hits) => {
+        if (o.player.count()) { THREE.SkinnedMesh.prototype.raycast.call(m, r, hits); return; }
+        still.matrixWorld = m.matrixWorld;
+        const k = hits.length;
+        still.raycast(r, hits);
+        for (let i = k; i < hits.length; i++) hits[i].object = m;
+      };
+    }
+    // taps on a skinned mesh are first tried against its bounds: leave room for its movements
+    for (const m of o.meshes) if (m.isSkinnedMesh) { m.computeBoundingSphere(); m.boundingSphere.radius *= 2; m.boundingBox.expandByVector(m.boundingBox.getSize(new THREE.Vector3())); }
     // textures replaced from files next to the model: {"<material name>": "file.png"}
     for (const [name, file] of Object.entries(cfg.textures || {})) {
       new THREE.TextureLoader().load(base + file, tex => {
@@ -359,15 +451,111 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
     return o;
   }
 
+  // An object is one model, or two: with "xray": {"variant": {"model", "parts", …}} the eye button swaps the
+  // outside for that inside model (o.alt), which shares its place, size and floor shadow.
   function load(id, base, cfg) {
     if (!loaded.has(id)) {
-      loaded.set(id, new Promise((resolve, reject) => loader.load(base + cfg.model,
-        g => resolve(build(g.scene, cfg, base, g.animations)),
-        e => { if (e.total) onProgress(e.loaded / e.total); },
-        reject)));
+      const files = [cfg.model, cfg.xray?.variant?.model].filter(Boolean), done = files.map(() => 0);
+      const get = (file, i) => new Promise((resolve, reject) => loader.load(base + file, resolve,
+        e => { if (e.total) { done[i] = e.loaded / e.total; onProgress(done.reduce((a, b) => a + b) / done.length); } }, reject));
+      loaded.set(id, Promise.all(files.map(get)).then(([g, inside]) => {
+        const o = build(g.scene, cfg, base, g.animations);
+        if (inside) {
+          o.alt = build(inside.scene, { view: cfg.view, ...cfg.xray.variant }, base, inside.animations, o);
+          prepFade(o);
+          showSide(o, false);
+        }
+        return o;
+      }));
       loaded.get(id).catch(() => loaded.delete(id));
     }
     return loaded.get(id);
+  }
+
+  // The outside must fade evenly, without showing its own far side through itself: while it fades, a colourless
+  // copy fills the depth first. The inside is drawn before it and stays solid.
+  function prepFade(o) {
+    o.veil = [];
+    for (const m of o.meshes) {
+      for (const mat of [].concat(m.material)) { mat.transparent = true; mat.forceSinglePass = true; mat.needsUpdate = true; }
+      m.renderOrder = 5;
+      const mat = new THREE.MeshBasicMaterial({ colorWrite: false, transparent: true, side: [].concat(m.material)[0].side, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2 });
+      let d;
+      if (m.isSkinnedMesh) { d = new THREE.SkinnedMesh(m.geometry, mat); d.bind(m.skeleton, m.bindMatrix); d.bindMode = m.bindMode; d.frustumCulled = false; }
+      else d = new THREE.Mesh(m.geometry, mat);
+      if (m.morphTargetInfluences) d.morphTargetInfluences = m.morphTargetInfluences;
+      d.renderOrder = 4;
+      d.raycast = () => {};
+      d.visible = false;
+      d.userData.overlay = true;
+      m.add(d);
+      o.veil.push(d);
+    }
+  }
+  function setFade(o, k) { // k: how much of the outside shows (1 … 0)
+    o.shown = k;
+    o.group.visible = k > 0;
+    o.alt.group.visible = k < 1;
+    o.veil.forEach(d => { d.visible = k > 0 && k < 1; });
+    for (const m of o.meshes) for (const mat of [].concat(m.material)) mat.opacity = mat.userData.base.op * k;
+  }
+  // inside = true: the inside model becomes the one that is tapped, moved and named
+  function showSide(o, inside, soft = false) {
+    fade = null;
+    const to = inside ? 0 : 1;
+    if (soft && o.shown !== to) fade = { o, from: o.shown, to, t0: performance.now() };
+    else setFade(o, to);
+  }
+
+  // Background, stars, light and zoom range belong to the open object.
+  let stars = null;
+  const lamp = new THREE.PointLight(0xffffff, 0, 0, 0);
+  const homeNear = cam.near;
+  function setStage(o) {
+    const { space, lights = {}, zoom = {} } = o.cfg;
+    scene.background = space ? new THREE.Color(space.color) : null;
+    if (stars) scene.remove(stars);
+    stars = space?.stars ? makeStars(space.stars) : null;
+    if (stars) scene.add(stars);
+    scene.environmentIntensity = lights.environment ?? 1;
+    sun.intensity = lights.sun ?? 1.4;
+    lamp.removeFromParent();
+    if (lights.lamp) { nodesOf(o.root, lights.lamp.node, '')[0].parent.add(lamp); lamp.intensity = lights.lamp.intensity; }
+    cam.near = zoom.near ?? homeNear;
+    cam.updateProjectionMatrix();
+    ctr.minDistance = o.maxDim * (zoom.min ?? 0.2);
+    ctr.maxDistance = o.maxDim * (zoom.max ?? 3);
+  }
+
+  // Boxes of a unit / sub-piece: taken at rest, or now for an object whose parts travel (orbits).
+  const live = (meshes, stored) => (cur.orbits.length && meshes.length ? meshes.reduce((b, m) => b.expandByObject(m, true), new THREE.Box3()) : stored);
+
+  let follow = null; // orbits: the camera travels along with the body tapped last
+  function turnOrbits(dt) {
+    const isOn = n => sel && sel.objs.some(m => m === n || isBelow(m, n));
+    const stop = cur.orbits.some(o => !o.keep && isOn(o.n)); // a travelling body is selected: all stand still
+    for (const o of cur.orbits) {
+      const on = isOn(o.n);
+      if (o.faceNode && on) {
+        if (cur.player.busy(sel.unit)) continue;
+        const f = o.faceNode;
+        if (!f.geometry.boundingSphere) f.geometry.computeBoundingSphere();
+        const c = o.n.getWorldPosition(new THREE.Vector3()), y = new THREE.Vector3(0, 1, 0).transformDirection(o.n.matrixWorld);
+        const a = f.localToWorld(f.geometry.boundingSphere.center.clone()).sub(c).projectOnPlane(y), b = cam.position.clone().sub(c).projectOnPlane(y);
+        o.a += Math.atan2(a.clone().cross(b).dot(y), a.dot(b)) * (1 - Math.exp(-dt * 1.6));
+      } else {
+        const want = !o.keep && (o.free ? on : stop) ? 0 : o.boost && on && sel.kid ? o.boost : 1;
+        o.rate = want === 0 ? 0 : o.rate + THREE.MathUtils.clamp(want - o.rate, -dt * 1.5, dt * Math.max(0.8, want / 2)); // stops at once, starts softly
+        o.a += dt * o.rate * 2 * Math.PI / o.period;
+      }
+      o.n.quaternion.copy(o.q).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), o.a));
+    }
+    cur.root.updateMatrixWorld(true);
+    if (follow) {
+      const p = follow.node.getWorldPosition(new THREE.Vector3()), d = p.clone().sub(follow.p);
+      for (const v of [cam.position, ctr.target, camAnim?.ft, camAnim?.t]) v?.add(d);
+      follow.p = p;
+    }
   }
 
   function homeView(o, dir) {
@@ -408,16 +596,38 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
   }
   const framed = (box, min = FRAMED_MIN) => { const s = onScreen(box); return Math.abs(s.x) <= 0.5 && Math.abs(s.y) <= 0.5 && s.size >= min; };
 
+  // Is the way from the camera (dist along d from c) to a body of radius r free of the other units?
+  function clear(c, d, dist, r) {
+    const p = c.clone().addScaledVector(d, dist), v = new THREE.Vector3();
+    for (const m of cur.meshes) {
+      if (!m.userData.info) continue;
+      const g = m.geometry; if (!g.boundingSphere) g.computeBoundingSphere();
+      const q = g.boundingSphere.clone().applyMatrix4(m.matrixWorld), k = v.copy(q.center).sub(p).dot(d) / -dist; // 0 at the camera, 1 at c
+      if (q.center.distanceTo(c) < r * 0.7 || k <= -q.radius / dist || k >= 1) continue;
+      if (v.copy(p).addScaledVector(d, -dist * k).distanceTo(q.center) < q.radius + r * 0.62 * Math.max(0, k)) return false;
+    }
+    return true;
+  }
+
   // A good view of `box`: preset {dir, distance} from config, else the current direction – coming round to the
   // part's own side when it is on the far side of the object. distance × the distance that frames the part.
+  // {toward: node, angle, up}: seen from the side of that node (a sun: the lit side), `angle` degrees off it.
   function viewOf(box, preset, keepDir = false, minR = 0.07) {
+    minR *= cur.cfg.zoom?.context ?? 1;
     const c = box.getCenter(new THREE.Vector3());
     const r = Math.max(box.getSize(new THREE.Vector3()).length() / 2, cur.maxDim * minR); // small parts: keep some context
     let dist = r / Math.tan(FILL * fovs() / 2) * (preset?.distance ?? 1);
     dist = THREE.MathUtils.clamp(dist, ctr.minDistance * 1.02, ctr.maxDistance * 0.98);
     let dir;
     if (preset?.dir) dir = new THREE.Vector3(...preset.dir).normalize();
-    else {
+    else if (preset?.toward) {
+      const to = nodesOf(cur.root, preset.toward, '')[0].getWorldPosition(new THREE.Vector3()).sub(c).setY(0).normalize();
+      const now = cam.position.clone().sub(c).setY(0).normalize(), Y = new THREE.Vector3(0, 1, 0);
+      // the side nearer to where the camera is now; another angle when something stands in between
+      const s = to.clone().applyAxisAngle(Y, 0.5).dot(now) > to.clone().applyAxisAngle(Y, -0.5).dot(now) ? 1 : -1, g = preset.angle ?? 45;
+      const all = [g, -g, g + 25, -g - 25, g - 25, 25 - g].map(k => to.clone().applyAxisAngle(Y, s * THREE.MathUtils.degToRad(k)).setY(preset.up ?? 0.25).normalize());
+      dir = all.find(d => clear(c, d, dist, r)) || all[0];
+    } else {
       dir = cam.position.clone().sub(ctr.target).normalize();
       const out = c.clone().sub(cur.center).setY(0), flat = dir.clone().setY(0);
       if (!keepDir && out.length() > cur.maxDim * 0.12 && flat.length() > 1e-3 && out.normalize().dot(flat.normalize()) < -0.15) {
@@ -438,9 +648,10 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
       return;
     }
     if (!item.view && framed(box)) return; // already well framed: the camera stays
-    if (item.view && framed(box) && cam.position.clone().sub(ctr.target).normalize()
-      .dot(new THREE.Vector3(...item.view.dir).normalize()) > 0.9) return; // already looking from the preset side
-    fly(viewOf(box, item.view));
+    const v = viewOf(box, item.view);
+    if (item.view && framed(box, item.view.min) && cam.position.clone().sub(ctr.target).normalize()
+      .dot(v.p.clone().sub(v.t).normalize()) > 0.9) return; // already looking from the preset side
+    fly(v);
   }
   const boxOfObjs = objs => objs.reduce((b, m) => b.expandByObject(m), new THREE.Box3());
 
@@ -453,7 +664,7 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
 
   function setGhost(o, on) {
     for (const m of o.meshes) {
-      if (!m.userData.ghost) continue;
+      if (!m.userData.ghost || o.alt) continue;
       m.userData.solid ??= m.material;
       m.userData.see ??= Array.isArray(m.material) ? m.material.map(ghostMaterial) : ghostMaterial();
       const next = on ? m.userData.see : m.userData.solid;
@@ -478,21 +689,46 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
     return (xray && list.find(i => !i.ghost)) || list[0] || null;
   }
 
+  // "tapPad" (config): a finger is bigger than a small far body – a tap that hits nothing takes the unit whose
+  // edge is nearest on screen, if it is within that many pixels (a still object: what lies around the finger).
+  function hitNear(x, y) {
+    const hit = hitAt(x, y), pad = cur.cfg.tapPad;
+    if (hit || !pad) return hit;
+    if (!cur.orbits.length) { // thin parts (ribs): look around the finger
+      for (const d of [pad / 2, pad]) for (let i = 0; i < 6; i++) {
+        const h = hitAt(x + d * Math.cos(i * Math.PI / 3), y + d * Math.sin(i * Math.PI / 3));
+        if (h) return h;
+      }
+      return null;
+    }
+    const r = renderer.domElement.getBoundingClientRect(), f = r.height / 2 / Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2);
+    let best = null, least = pad;
+    for (const [unit, meshes] of cur.units) {
+      const s = new THREE.Sphere().copy(meshes[0].geometry.boundingSphere || (meshes[0].geometry.computeBoundingSphere(), meshes[0].geometry.boundingSphere)).applyMatrix4(meshes[0].matrixWorld);
+      const depth = s.center.clone().sub(cam.position).dot(cam.getWorldDirection(new THREE.Vector3()));
+      if (depth <= 0) continue;
+      const p = s.center.clone().project(cam);
+      const d = Math.hypot(r.left + (p.x + 1) / 2 * r.width - x, r.top + (1 - p.y) / 2 * r.height - y) - s.radius / depth * f;
+      if (d < least) { least = d; best = { part: meshes[0].userData.info.part, unit, kid: null, local: cur.root.worldToLocal(s.center.clone()) }; }
+    }
+    return best;
+  }
+
   let lastTap = null; // for tests
   function pick(x, y) {
     if (!cur) return;
-    const hit = hitAt(x, y);
+    const hit = hitNear(x, y);
     lastTap = { x, y, unit: hit?.unit ?? null };
     if (!hit) { select(null); onPick(null); return; } // empty space: deselect only, the view stays
-    const objs = cur.units.get(hit.unit) || cur.markers.get(hit.part) || [];
+    const objs = cur.data.get(hit.unit)?.glow || cur.units.get(hit.unit) || cur.markers.get(hit.part) || [];
     if (sel && sel.unit === hit.unit) {
       // second tap on the selected unit: its sub-piece, if the tap is on one (glow + name, no movement)
       const kid = hit.part.kids.find(k => inRegions(k.regions, hit.local)) || hit.kid;
       if (kid) {
         const kobjs = cur.markers.get(kid) || objs.filter(m => m.userData.info.kid === kid);
-        select({ unit: hit.unit, item: kid, objs: kobjs });
+        select({ unit: hit.unit, item: kid, objs: kobjs, kid: true });
         onPick(kid);
-        frameItem(kid, cur.data.get(hit.unit)?.kidBox.get(kid) || boxOfObjs(kobjs), true);
+        frameItem(kid, live(kobjs, cur.data.get(hit.unit)?.kidBox.get(kid) || boxOfObjs(kobjs)), true);
         return;
       }
       // the unit itself again: name again; the movement restarts only once the last one has ended
@@ -503,7 +739,8 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
     }
     select({ unit: hit.unit, item: hit.part, objs });
     onPick(hit.part);
-    frameItem(hit.part, cur.data.get(hit.unit)?.box || boxOfObjs(objs));
+    if (cur.orbits.length) follow = { node: objs[0], p: objs[0].getWorldPosition(new THREE.Vector3()) };
+    frameItem(hit.part, live(objs, cur.data.get(hit.unit)?.box || boxOfObjs(objs)));
     if (!cur.player.busy(hit.unit)) cur.player.play(hit.unit, clock.t);
   }
 
@@ -517,6 +754,12 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
   });
 
   function frame(now) {
+    if (cur) {
+      const dt = clock.last != null ? (now - clock.last) * clock.speed : 0;
+      clock.t += dt;
+      clock.last = now;
+      if (cur.orbits.length) turnOrbits(Math.min(dt / 1000, 0.25));
+    }
     if (camAnim) {
       const x = Math.min(1, (now - camAnim.t0) / GLIDE_MS);
       const k = x < 0.5 ? 4 * x ** 3 : 1 - (2 - 2 * x) ** 3 / 2; // ease in-out
@@ -527,8 +770,12 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
       if (x >= 1) camAnim = null;
     }
     if (cur) {
-      if (clock.last != null) clock.t += (now - clock.last) * clock.speed;
-      clock.last = now;
+      if (fade) {
+        const x = Math.min(1, (now - fade.t0) / FADE_MS);
+        setFade(fade.o, fade.from + (fade.to - fade.from) * (0.5 - 0.5 * Math.cos(Math.PI * x)));
+        if (x >= 1) fade = null;
+      }
+      if (main.alt) (cur === main ? main.alt : main).player.tick(clock.t); // the hidden side ends its movement
       const lights = cur.player.tick(clock.t);
       cur.lights = lights;
       const k = sel?.glow ? glowLevel((now - sel.t0) / 1000) : 0;
@@ -542,7 +789,17 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
     if (cur) { // the floor shadow fades out when the camera goes down to the floor and below it
       const h = (cam.position.y - cur.size.y * 0.02) / (cur.size.y * 0.25);
       cur.shadow.material.opacity = THREE.MathUtils.clamp(h, 0, 1);
-      cur.shadow.visible = h > 0;
+      cur.shadow.visible = h > 0 && cur.cfg.shadow !== false;
+    }
+    if (stars) stars.position.copy(cam.position);
+    for (const s of cur?.haloes || []) { // inside the glare there is no haze over everything
+      const { opacity, r } = s.userData.halo;
+      s.material.opacity = opacity * THREE.MathUtils.smoothstep(cam.position.distanceTo(s.getWorldPosition(new THREE.Vector3())) / r, 0.9, 2);
+    }
+    if (cur?.guides.length) { // "guides" (config): thin help lines, clear from far away, faint close up
+      const h = homeView(cur), far = h.p.distanceTo(h.t);
+      const k = THREE.MathUtils.clamp(THREE.MathUtils.mapLinear(cam.position.distanceTo(ctr.target), far * 0.35, far * 0.85, 0.16, 1), 0.16, 1);
+      for (const m of cur.guides) m.material.opacity = m.material.userData.base.op * k;
     }
     renderer.render(scene, cam);
   }
@@ -551,11 +808,13 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
     // Show object `id` (config already fetched; base = folder URL ending in "/").
     async open(id, base, cfg) {
       const o = await load(id, base, cfg);
-      if (cur !== o) {
-        if (cur) scene.remove(cur.group);
-        cur = o;
-        scene.add(o.group);
+      if (main !== o) {
+        if (main) scene.remove(main.holder);
+        main = o;
+        scene.add(o.holder);
       }
+      cur = xray && o.alt ? o.alt : o;
+      if (o.alt) showSide(o, xray);
       select(null);
       setGhost(o, xray);
       resize();
@@ -563,8 +822,8 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
       camAnim = null;
       cam.position.copy(h.p);
       ctr.target.copy(h.t);
-      ctr.minDistance = o.maxDim * 0.2;
-      ctr.maxDistance = o.maxDim * 3;
+      follow = null;
+      setStage(o);
       ctr.update();
       renderer.setAnimationLoop(frame);
       return o;
@@ -573,6 +832,7 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
       select(null);
       if (cur) {
         cur.player.stopAll();
+        if (main.alt) { (cur === main ? main.alt : main).player.stopAll(); showSide(main, cur !== main); }
         for (const m of cur.lit) emit(m, 0, null);
         cur.lit = new Set();
       }
@@ -580,27 +840,45 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
     },
     setXray(on) {
       xray = on;
-      if (cur) setGhost(cur, on);
+      if (!cur) return;
+      if (main.alt) { // swap outside ↔ inside: nothing stays selected, the camera stays
+        const next = on ? main.alt : main;
+        if (next === cur) return;
+        select(null);
+        onPick(null);
+        for (const m of cur.lit) emit(m, 0, null);
+        cur.lit = new Set();
+        cur = next;
+        showSide(main, on, true);
+      } else setGhost(cur, on);
     },
     fitAll() {
       if (!cur) return;
       select(null);
       onPick(null);
+      follow = null;
       fly(homeView(cur));
     },
     // Test helpers: movements still running; largest distance of a movable node from its rest pose;
     // what every mesh was classified as (name → part[/child] or null).
     moving() { return cur ? cur.player.count() : 0; },
+    // orbits: angle turned so far (degrees) and speed (0 = standing still) of each turning node
+    orbits() { return cur ? Object.fromEntries(cur.orbits.map(o => [o.n.name, { a: o.a * 180 / Math.PI, rate: o.rate }])) : {}; },
+    fading() { return !!fade; },
+    shown() { return main?.alt ? { outside: main.group.visible, inside: main.alt.group.visible, k: main.shown } : null; },
     gliding() { return !!camAnim; },
     // where the selected item is on screen: {x, y} centre (−1…1), size (fraction of the screen)
     framing() {
       if (!cur || !sel) return null;
       const u = cur.data.get(sel.unit);
-      const box = sel.item === u?.part ? u.box : u?.kidBox.get(sel.item) || boxOfObjs(sel.objs);
+      const box = live(sel.objs, sel.item === u?.part ? u.box : u?.kidBox.get(sel.item) || boxOfObjs(sel.objs));
       const s = onScreen(box);
       return { x: +s.x.toFixed(3), y: +s.y.toFixed(3), size: +s.size.toFixed(3), closest: cam.position.distanceTo(ctr.target) <= ctr.minDistance * 1.05 };
     },
-    internals() { return { scene, cam, ctr, cur, THREE }; }, // for tools (render sheets)
+    internals() { return { scene, cam, ctr, cur, main, clock, THREE }; }, // for tools (render sheets)
+    // for pictures: unit `key` frozen `t` seconds into its movement (null: everything back at rest) · swap frozen half-way
+    freeze(key, t = 0) { cur.player.stopAll(); clock.speed = key ? 0 : 1; if (key) { cur.player.play(key, clock.t); clock.t += t * 1000; } },
+    fadeAt(k) { fade = null; setFade(main, k); },
     camera() { return [...cam.position.toArray(), ...ctr.target.toArray()].map(v => +v.toFixed(6)); },
     // angle (degrees) of each node of unit `key` from its rest pose (0 = exactly at rest)
     angles(key) {
@@ -635,7 +913,7 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
       if (id == null) {
         for (let j = 1; j < 10; j++) for (let i = 1; i < 14; i++) {
           const x = r.left + r.width * i / 14, y = r.top + r.height * j / 10;
-          if (!hitAt(x, y)) return { x, y };
+          if (!hitNear(x, y)) return { x, y };
         }
         return null;
       }
@@ -653,7 +931,7 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
       }
       const ok = h => h && (h.part.id === id || h.unit === id) && (!kid || h.kid?.id === kid);
       const scr = pts.map(p => p.clone().project(cam)).filter(s => Math.abs(s.x) <= 0.95 && Math.abs(s.y) <= 0.95)
-        .map(s => [r.left + (s.x + 1) / 2 * r.width, r.top + (1 - s.y) / 2 * r.height]);
+        .map(s => [Math.round(r.left + (s.x + 1) / 2 * r.width), Math.round(r.top + (1 - s.y) / 2 * r.height)]);
       // not on an edge: the part must also be hit a few px around the point (3 px, or 1 px for thin parts)
       for (const d of [3, 1]) for (const [x, y] of scr) {
         const h = hitAt(x, y);

@@ -25,6 +25,8 @@
 //                                       animation from → to, waits, plays it back to `from` (back:false = once,
 //                                       for a clip that itself returns); blends in/out from the rest pose
 //                                       (blend:0.4 s), so it always ends exactly at rest
+//   morph {target:"<morph target name>", amount:1, times:2, duration:3.6}  a shape of the model swells in and out
+//                                       (breathing), on every mesh of the object that has that target
 //   group {}                            nothing itself: only its "sub" movements play
 //   (a part's "dim": 0…1 makes its lights look off at rest, so switching on is clearly visible)
 //   glow (or none): amber glow only.
@@ -35,6 +37,10 @@
 // "delay": seconds before it starts; "with":[{"units", "action":{…}, "delay"}] – a linked unit plays this
 // action instead of its own; "sub":[{"nodes":"<regex on node names>", …action}] – more movements on other
 // nodes of the object, played together with this one (rotor blades spinning while a helicopter lifts).
+//
+// "nodes":"<regex on node names>" (on a part's own action too) – move these nodes instead of the part's meshes:
+// the bones of a skinned model. "$1" in it = the piece of the unit ("leg:L" → L). With "pivot":"node" each bone
+// turns about its own joint, and a whole chain (a tail) bends.
 //
 // Geometry fields (model coordinates = the glTF scene's own coordinates):
 //   axis:  "x" | "y" | "z" | [x,y,z] | "thin" (the unit's thinnest direction, e.g. a wheel's axle)
@@ -139,6 +145,10 @@ export function rigFor(action, unit, obj) {
     }
     return { tracks, nodes: [], end: Math.max(0, ...tracks.map(t => t.end)) };
   }
+  if (action.type === 'morph') {
+    const list = (obj.meshes || []).filter(m => m.morphTargetDictionary?.[action.target] != null).map(m => ({ m, i: m.morphTargetDictionary[action.target] }));
+    return { nodes: [], morphs: list };
+  }
   const ref = action.ref ? obj.find(new RegExp(action.ref)) : unit.meshes;
   const box = new THREE.Box3();
   if (action.ref) ref.forEach(m => box.expandByObject(m)); else box.copy(unit.box);
@@ -214,6 +224,7 @@ export function linkedUnits(action, key, keys) {
 export function createPlayer(units) {
   let running = [];
   let moved = new Set();
+  let shaped = new Map(); // mesh → index of the morph target in use
 
   // one running movement of one unit; `kind` is the action type, `owner` the tapped unit
   function motion(key, action, owner, extra = {}) {
@@ -281,6 +292,10 @@ export function createPlayer(units) {
         }
         return { set };
       };
+    } else if (type === 'morph') {
+      dur = a.duration ?? 3.6;
+      const amount = a.amount ?? 1, n = a.times ?? 2;
+      f = t => ({ morph: amount * back(t, dur, n) });
     } else if (type === 'group') {
       dur = a.duration ?? 0.1;
       f = () => ({});
@@ -361,7 +376,7 @@ export function createPlayer(units) {
     count() { return running.length; },
     // Advance everything; returns Map(mesh → {level, color}) for lights that are on this frame.
     tick(now) {
-      const ops = new Map(), lights = new Map();
+      const ops = new Map(), lights = new Map(), shapes = new Map();
       running = running.filter(m => (now - m.t0) / 1000 < m.dur);
       for (const m of running) {
         const t = (now - m.t0) / 1000;
@@ -371,6 +386,7 @@ export function createPlayer(units) {
           if (!ops.has(o.n)) ops.set(o.n, []);
           ops.get(o.n).push(o.prop ? { ...o, order: -1 } : o.off ? { off: o.off, order: 2 } : o);
         }
+        if (r.morph != null) for (const { m: mesh, i } of m.u.rig.morphs) shapes.set(mesh, [i, r.morph]);
         if (r.light) for (const mesh of m.u.meshes) {
           const old = lights.get(mesh);
           if (!old || old.level < r.light.level) lights.set(mesh, r.light);
@@ -379,6 +395,9 @@ export function createPlayer(units) {
       for (const n of moved) if (!ops.has(n)) applyOps(n, []); // finished: exactly back to rest
       for (const [n, list] of ops) applyOps(n, list);
       moved = new Set(ops.keys());
+      for (const [mesh, i] of shaped) if (!shapes.has(mesh)) mesh.morphTargetInfluences[i] = 0;
+      for (const [mesh, [i, v]] of shapes) mesh.morphTargetInfluences[i] = v;
+      shaped = new Map([...shapes].map(([mesh, [i]]) => [mesh, i]));
       return lights;
     },
     // Stop everything now and put every node back to rest.
@@ -386,10 +405,13 @@ export function createPlayer(units) {
       running = [];
       for (const n of moved) applyOps(n, []);
       moved = new Set();
+      for (const [mesh, i] of shaped) mesh.morphTargetInfluences[i] = 0;
+      shaped = new Map();
     },
     // Test helper: largest distance of any moved-at-least-once node from its rest pose.
     restError(allNodes) {
       let e = 0;
+      for (const u of units.values()) for (const { m, i } of u.rig?.morphs || []) e = Math.max(e, m.morphTargetInfluences[i]);
       for (const n of allNodes) {
         const r = n.userData.rest;
         if (!r) continue;
