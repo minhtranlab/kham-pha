@@ -26,6 +26,12 @@
   (https://sketchfab.com/3d-models/animated-triceratops-skeleton-06cb55f941d94dc8b95ac46f92d89e7c) by **Zacxophone**
   (https://sketchfab.com/Zacxophone), CC0 1.0. Changes: posed standing, cut into named bones, only the “Roar” clip kept, compressed.
 
+- **Solar system** (`objects/solar/model.glb`): surface pictures of the Sun, planets, Moon, clouds and Saturn's rings by
+  **Solar System Scope** (https://www.solarsystemscope.com/textures/), licence CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/),
+  based on NASA imagery. Spheres, orbits and sizes are made by `tools/build-solar.mjs` (not to scale).
+  Changes: resized, WebP, clouds turned into a see-through layer, Saturn's rings brightened, the Great Red Spot coloured more strongly.
+  `objects/solar/thumb.png` is a render of this model.
+
 ## Code and fonts
 - **three.js** r169 (`vendor/three/`), MIT licence – see `vendor/three/LICENSE`.
 - **Nunito** 900 (`vendor/fonts/`, via @fontsource/nunito 5.3.1), SIL Open Font License 1.1 – see `vendor/fonts/OFL.txt`.

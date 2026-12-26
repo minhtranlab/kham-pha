@@ -1,7 +1,7 @@
 // node tools/render-images.mjs <id> [--icons]
 // Renders objects/<id>/thumb.png (transparent PNG of the model, home view) with headless Chrome.
 // --icons also writes icons/icon-180|192|512.png (the render on the app's grey background, no text).
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { serve } from './serve.mjs';
@@ -10,16 +10,39 @@ import { chromium, sleep } from './pw.mjs';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const id = process.argv[2] || 'car';
 const icons = process.argv.includes('--icons');
-const PORT = 8790;
+const PORT = +process.env.PORT || 8790;
 
 const srv = await serve(PORT);
 const browser = await chromium();
 const page = await browser.newPage({ viewport: { width: 1000, height: 700 }, deviceScaleFactor: 3, colorScheme: 'light' });
 await page.goto(`http://localhost:${PORT}/#${id}`);
 await page.waitForSelector(`body[data-ready="${id}"]`, { timeout: 60000 });
-await page.addStyleTag({ content: 'body{background:none!important}#obj>*:not(#stage){display:none!important}' });
-await page.mouse.move(500, 350);
-for (let i = 0; i < 10; i++) { await page.mouse.wheel(0, 120); await sleep(100); } // step back so the soft shadow is not cut
+await page.addStyleTag({ content: 'body,#obj{background:none!important}#obj>*:not(#stage){display:none!important}' });
+const cfg = JSON.parse(readFileSync(join(ROOT, 'objects', id, 'config.json'), 'utf8'));
+if (cfg.thumb) await page.evaluate(t => { // "thumb" (config): own picture for the tile: turned orbits, moved and hidden nodes, camera; no sky
+  const v = KhamPha.viewer, { scene, cur, clock, cam, ctr, THREE } = v.internals();
+  clock.speed = 0;
+  for (const o of cur.orbits) if (o.n.name in (t.turn || {})) {
+    o.a = t.turn[o.n.name] * Math.PI / 180;
+    o.n.quaternion.copy(o.q).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), o.a));
+  }
+  cur.root.updateMatrixWorld(true);
+  for (const [k, xyz] of Object.entries(t.place || {})) { // [x, y, z] from the middle of the model
+    const n = cur.root.getObjectByName(k);
+    n.position.copy(n.parent.worldToLocal(new THREE.Vector3(...xyz).add(new THREE.Vector3(0, cur.size.y / 2, 0))));
+  }
+  cur.root.traverse(n => { if (n.name && new RegExp(t.hide).test(n.name)) n.visible = false; });
+  scene.background = null;
+  scene.traverse(n => { if (n.isPoints) n.visible = false; });
+  setTimeout(() => {
+    ctr.target.set(...t.target).add(new THREE.Vector3(0, cur.size.y / 2, 0));
+    cam.position.copy(ctr.target).add(new THREE.Vector3(...t.from));
+    ctr.update();
+  }, 500);
+}, cfg.thumb); else {
+  await page.mouse.move(500, 350);
+  for (let i = 0; i < 10; i++) { await page.mouse.wheel(0, 120); await sleep(100); } // step back so the soft shadow is not cut
+}
 await sleep(2000);
 const shot = await page.locator('#stage').screenshot({ omitBackground: true });
 

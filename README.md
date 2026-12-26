@@ -47,6 +47,8 @@ Compress a model: `npx @gltf-transform/cli dedup in.glb a.glb && npx @gltf-trans
 - `xray.ghost`: part ids that turn see-through (one light ghost material) with the eye button; `xray.nodes`: more nodes to ghost. With x-ray on, a tap goes through ghosted parts to the first solid part behind. No `xray` → no eye button for that object.
 - `xray.variant`: `{"model":"skeleton.glb","parts":[…]}` – instead of ghosting, the eye button cross-fades to a second model with its own part list (dinosaur → skeleton). It must be built in the same coordinates as `model` (same place and size); it shares its floor shadow and home view. Always opens on the outside.
 - `view` is optional.
+- Travelling parts (solar system): `orbits`: `[{"node":"^earth_orbit$","period":110}]` – nodes that turn all the time about their own y axis (seconds per round). Tapping a part that travels stops them all until it is deselected (`keep`: never stops, a body turning about itself; `free`: a moon, stops only when it is the tapped one; `boost`: faster while its sub-piece is selected; `face`: turns until that node looks at the camera). The camera travels along with the body tapped last. `view` on a part may be `{"toward":"^sun$","angle":48,"up":0.28}` (seen from the lit side; `min` = size on screen that counts as already framed).
+- Look of one object: `space` `{color, stars}` (dark sky), `lights` `{environment, sun, lamp:{node,intensity}}`, `halos` (soft glare around a node), `guides` (thin lines that fade close up), `shadow:false`, `zoom` `{near,min,max,context}`, `tapPad` (px: a tap that hits nothing takes the part around the finger), `thumb` (own picture for the home tile), `shaped` on a part or child (amber in the shape of its texture: clouds, rings).
 - Node names: three.js removes `.` and turns spaces into `_` (`arm.003` → `arm003`), so `match` regexes use the cleaned names; clip names in `clip.clips` keep their dots.
 
 ## Offline
@@ -54,7 +56,7 @@ Compress a model: `npx @gltf-transform/cli dedup in.glb a.glb && npx @gltf-trans
 
 ## Model scripts (need GT_DIR = a folder with @gltf-transform, meshoptimizer, draco3dgltf, sharp; default `../research/tools`)
 `tools/fix-car.mjs` (car: plate texture in the file, logos out, front wheels straight) · `tools/build-rover.mjs` (NASA Perseverance + Ingenuity → `objects/rover/model.glb`) · `tools/make-icons.mjs` (app icons from `tools/icon-A.png`) · `tools/look.mjs <id> out.png '<shots>'` (debug render sheet: colour nodes, tap, take pictures) · `tools/parts-info.mjs <id>` (each part's centre and size, for choosing `view` presets).
-· `tools/build-dino.mjs <folder with the 2 downloads>` (one-piece skinned models → named parts on the same bones + skeleton in the same place)
+· `tools/build-dino.mjs <folder with the 2 downloads>` (one-piece skinned models → named parts on the same bones + skeleton in the same place) · `tools/build-solar.mjs <folder with the textures>` (spheres, tilts, orbits → `objects/solar/model.glb`)
 
 ## Tests
-`source "<…>/_cong-cu/pw-env.sh"` then `node tools/test.mjs [--obj car|rover|dino] [--inside: the eye-button model] [--url https://minhtranlab.github.io/kham-pha/] [--out folder] [--quick] [--only first,names,moves,special,camera,swap,xray,offline,prefetch]`.
+`source "<…>/_cong-cu/pw-env.sh"` then `node tools/test.mjs [--obj car|rover|dino|solar] [--inside: the eye-button model] [--url https://minhtranlab.github.io/kham-pha/] [--out folder] [--quick] [--only first,names,moves,special,camera,swap,orbits,xray,offline,prefetch]`.

@@ -4,7 +4,7 @@ import { initSpeech, say } from './speech.js';
 
 // Objects on the home screen, in order. A new object = folder objects/<id>/ + its id here
 // (then run `node tools/update-sw.mjs` so it is cached for offline use).
-const OBJECTS = ['car', 'rover', 'dino'];
+const OBJECTS = ['car', 'rover', 'dino', 'solar'];
 
 const LANG_KEY = 'khampha.lang';
 const SW_WAIT_MS = 6000;
@@ -112,6 +112,7 @@ async function openObject(id) {
   try {
     const cfg = await getConfig(id);
     $('credit').textContent = cfg.credit || '';
+    $('obj').style.background = cfg.space?.color || ''; // a dark sky, where the object has one
     $('xray').hidden = !cfg.xray; // no x-ray for this object: no eye button
     viewer ??= createViewer($('stage'), { onPick: show, onProgress: setProgress });
     if (cfg.xray?.variant) toggleXray(false); // outside first, whatever the last object showed
