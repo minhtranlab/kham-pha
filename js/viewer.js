@@ -9,7 +9,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { AMBER, glowLevel, createPlayer, rigFor, restOf, moves } from './actions.js';
+import { AMBER, glowLevel, createPlayer, rigFor, restOf } from './actions.js';
 
 const TAP_PX = 8;            // a tap = pointer moved less than this …
 const TAP_MS = 500;          // … and was released within this time
@@ -402,8 +402,20 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
     // turning about itself) and "free" (a moon: stops only when it is the selected one);
     // "boost": times faster while the selected sub-piece is on it; "face": while its part is selected it turns
     // until that node looks at the camera, and waits there.
-    o.orbits = (cfg.orbits || []).flatMap(c => nodesOf(root, c.node, '').map(n => ({
-      ...c, n, q: n.quaternion.clone(), a: 0, rate: 1, faceNode: c.face ? nodesOf(root, c.face, '')[0] : null })));
+    // "incline": [degrees, node degrees] – the orbit's plane tilted about a horizontal line (at `node` degrees
+    // round from +x), its "guide" nodes (the drawn path) tilted with it; "steady": nodes under the turning one
+    // that keep their direction in space (a planet's tilted axis keeps pointing the same way all year).
+    o.orbits = (cfg.orbits || []).flatMap(c => nodesOf(root, c.node, '').map(n => {
+      if (c.incline) {
+        const [deg, at = 0] = c.incline, w = THREE.MathUtils.degToRad(at);
+        const tilt = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(Math.cos(w), 0, -Math.sin(w)), THREE.MathUtils.degToRad(deg));
+        n.quaternion.premultiply(tilt);
+        if (c.guide) nodesOf(root, c.guide, '').forEach(g => g.quaternion.premultiply(tilt));
+      }
+      const steady = c.steady ? nodesOf(root, c.steady, '').map(s => ({ s, q: s.quaternion.clone() })) : [];
+      return { ...c, n, steady, q: n.quaternion.clone(), a: 0, rate: 1, faceNode: c.face ? nodesOf(root, c.face, '')[0] : null };
+    }));
+    root.updateMatrixWorld(true);
     o.guides = cfg.guides ? o.meshes.filter(m => new RegExp(cfg.guides).test(m.name)) : [];
     o.haloes = [];
     for (const h of cfg.halos || []) for (const n of nodesOf(root, h.node, '')) {
@@ -549,6 +561,7 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
         o.a += dt * o.rate * 2 * Math.PI / o.period;
       }
       o.n.quaternion.copy(o.q).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), o.a));
+      for (const { s, q } of o.steady) s.quaternion.copy(q).premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -o.a));
     }
     cur.root.updateMatrixWorld(true);
     if (follow) {
@@ -655,11 +668,12 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
   }
   const boxOfObjs = objs => objs.reduce((b, m) => b.expandByObject(m), new THREE.Box3());
 
-  // Selection: an item WITHOUT a movement glows amber; one with a movement needs no glow (the movement
-  // shows it). Movements run on their own (player) and end by themselves.
+  // Selection: every tapped part or sub-piece flashes amber briefly (glowLevel), together with its movement,
+  // then looks normal again while it stays selected. "flash": false (config) – no amber on that object.
+  // Movements run on their own (player) and end by themselves.
   function select(s) {
     sel = s;
-    if (s) { s.t0 = performance.now(); s.glow = !moves(s.item.action); }
+    if (s) { s.t0 = performance.now(); s.glow = cur.cfg.flash !== false; }
   }
 
   function setGhost(o, on) {
@@ -714,7 +728,7 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
     return best;
   }
 
-  let lastTap = null; // for tests
+  let lastTap = null, flashHold = null; // for tests
   function pick(x, y) {
     if (!cur) return;
     const hit = hitNear(x, y);
@@ -728,7 +742,7 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
         const kobjs = cur.markers.get(kid) || objs.filter(m => m.userData.info.kid === kid);
         select({ unit: hit.unit, item: kid, objs: kobjs, kid: true });
         onPick(kid);
-        frameItem(kid, live(kobjs, cur.data.get(hit.unit)?.kidBox.get(kid) || boxOfObjs(kobjs)), true);
+        if (cur.cfg.glide !== false) frameItem(kid, live(kobjs, cur.data.get(hit.unit)?.kidBox.get(kid) || boxOfObjs(kobjs)), true);
         return;
       }
       // the unit itself again: name again; the movement restarts only once the last one has ended
@@ -739,8 +753,10 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
     }
     select({ unit: hit.unit, item: hit.part, objs });
     onPick(hit.part);
-    if (cur.orbits.length) follow = { node: objs[0], p: objs[0].getWorldPosition(new THREE.Vector3()) };
-    frameItem(hit.part, live(objs, cur.data.get(hit.unit)?.box || boxOfObjs(objs)));
+    if (cur.cfg.glide !== false) { // "glide": false (config) – a tap never moves the camera; the child zooms by hand
+      if (cur.orbits.length) follow = { node: objs[0], p: objs[0].getWorldPosition(new THREE.Vector3()) };
+      frameItem(hit.part, live(objs, cur.data.get(hit.unit)?.box || boxOfObjs(objs)));
+    }
     if (!cur.player.busy(hit.unit)) cur.player.play(hit.unit, clock.t);
   }
 
@@ -778,8 +794,8 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
       if (main.alt) (cur === main ? main.alt : main).player.tick(clock.t); // the hidden side ends its movement
       const lights = cur.player.tick(clock.t);
       cur.lights = lights;
-      const k = sel?.glow ? glowLevel((now - sel.t0) / 1000) : 0;
-      const glowing = new Set(sel?.glow ? sel.objs : []);
+      const k = sel?.glow ? glowLevel(flashHold ?? (now - sel.t0) / 1000) : 0;
+      const glowing = new Set(k > 0 ? sel.objs : []); // after the flash: back to normal, still selected
       const on = new Set([...glowing, ...lights.keys()]);
       for (const m of cur.lit) if (!on.has(m)) emit(m, 0, null);
       for (const m of on) emit(m, glowing.has(m) ? k : 0, lights.get(m));
@@ -878,6 +894,7 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
     internals() { return { scene, cam, ctr, cur, main, clock, THREE }; }, // for tools (render sheets)
     // for pictures: unit `key` frozen `t` seconds into its movement (null: everything back at rest) · swap frozen half-way
     freeze(key, t = 0) { cur.player.stopAll(); clock.speed = key ? 0 : 1; if (key) { cur.player.play(key, clock.t); clock.t += t * 1000; } },
+    flashAt(t = null) { flashHold = t; }, // tests: the amber flash held at t seconds (null = live)
     fadeAt(k) { fade = null; setFade(main, k); },
     camera() { return [...cam.position.toArray(), ...ctr.target.toArray()].map(v => +v.toFixed(6)); },
     // angle (degrees) of each node of unit `key` from its rest pose (0 = exactly at rest)

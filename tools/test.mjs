@@ -29,6 +29,8 @@ const INSIDE = process.argv.includes('--inside') && !!SWAP;
 if (INSIDE) cfg.parts = SWAP.parts;
 const SEE = !!cfg.xray && !SWAP; // x-ray that ghosts a shell: a help to reach parts inside
 const moves = a => !!(a && a.type && a.type !== 'glow');
+const FLASH = cfg.flash !== false; // #9: short amber flash on every tap (not on the solar system)
+const GLIDE = cfg.glide !== false; // #9: false = a tap never moves the camera
 const VIEW = { viewport: { width: 1180, height: 820 }, deviceScaleFactor: 1 }; // iPad Air landscape
 const results = { obj: OBJ + (INSIDE ? ' (inside)' : ''), base: BASE, date: new Date().toISOString(), checks: [], errors: [], parts: [], movements: [], glow: [] };
 const check = (name, ok, info = '') => { results.checks.push({ name, ok: !!ok, info }); console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${info ? '  – ' + info : ''}`); };
@@ -179,14 +181,19 @@ if (run('names')) {
       results.parts.push({ lang, id: p.id, want: p[lang], got, xray: r?.xray || false, view: r?.view, ok: got === p[lang] });
       check(`${lang} ${p.id} → "${p[lang]}"`, got === p[lang], got === p[lang] ? [r.view !== 'front' ? r.view + ' view' : '', r.xray ? 'x-ray' : ''].filter(Boolean).join(', ') : `got "${got}"`);
       if (lang === 'vi') {
-        await sleep(900);
+        // amber rule (#9): every tap flashes amber ~1.9 s (moving parts too), then the part looks normal again
+        await V(page, 'flashAt', [0.8]);
+        await sleep(150);
         const g = await V(page, 'glow');
         const lit = g.length > 0 && g.every(([, v, o]) => v && o > 0.05);
-        const ok = moves(p.action) ? g.every(([, v]) => !v) : lit;
-        results.glow.push({ id: p.id, moves: moves(p.action), glow: g.slice(0, 4), ok });
-        check(`amber rule: ${p.id} ${moves(p.action) ? 'moves → no glow' : 'no movement → glows amber'}`, ok, `${g.filter(x => x[1]).length}/${g.length} meshes lit`);
-        if (!moves(p.action)) amber.push({ b64: await grab(page), label: p.vi, ok });
-        else if (!QUICK) await shot(page, `part-${p.id}`);
+        if (FLASH) amber.push({ b64: await grab(page), label: p.vi, ok: lit });
+        await V(page, 'flashAt', [2.2]);
+        await sleep(150);
+        const gone = (await V(page, 'glow')).every(([, v]) => !v);
+        await V(page, 'flashAt', [null]);
+        const ok = FLASH ? lit && gone : g.every(([, v]) => !v);
+        results.glow.push({ id: p.id, moves: moves(p.action), glow: g.slice(0, 4), gone, ok });
+        check(`amber rule: ${p.id} ${FLASH ? 'flashes, then back to normal' : 'no amber on this object'}`, ok, `${g.filter(x => x[1]).length}/${g.length} meshes lit, after: ${gone ? 'normal' : 'still lit'}`);
       }
       for (const k of p.children || []) {
         want++;
@@ -202,12 +209,18 @@ if (run('names')) {
         results.parts.push({ lang, id: `${p.id}/${k.id}`, want: k[lang], got: got2, first: first?.label, ok: got2 === k[lang] });
         check(`${lang} ${p.id} → 2nd tap ${k.id} → "${k[lang]}"`, got2 === k[lang], got2 === k[lang] ? '' : `got "${got2}" (first "${first?.label}")`);
         if (lang === 'vi') {
-          await sleep(700);
+          await V(page, 'flashAt', [0.8]);
+          await sleep(150);
           const g = await V(page, 'glow');
-          const ok = g.length > 0 && g.every(([, v, o]) => v && o > 0.05);
-          results.glow.push({ id: `${p.id}/${k.id}`, moves: false, glow: g.slice(0, 4), ok });
-          check(`amber rule: ${p.id}/${k.id} (sub-piece) glows amber`, ok, `${g.filter(x => x[1]).length}/${g.length} meshes lit`);
-          amber.push({ b64: await grab(page), label: `${p.vi} → ${k.vi}`, ok });
+          const lit = g.length > 0 && g.every(([, v, o]) => v && o > 0.05);
+          if (FLASH) amber.push({ b64: await grab(page), label: `${p.vi} → ${k.vi}`, ok: lit });
+          await V(page, 'flashAt', [2.2]);
+          await sleep(150);
+          const gone = (await V(page, 'glow')).every(([, v]) => !v);
+          await V(page, 'flashAt', [null]);
+          const ok = FLASH ? lit && gone : g.every(([, v]) => !v);
+          results.glow.push({ id: `${p.id}/${k.id}`, moves: false, glow: g.slice(0, 4), gone, ok });
+          check(`amber rule: ${p.id}/${k.id} (sub-piece) ${FLASH ? 'flashes, then back to normal' : 'no amber'}`, ok, `${g.filter(x => x[1]).length}/${g.length} meshes lit`);
         }
       }
     }
@@ -267,8 +280,7 @@ const MOVES = {
     { id: 'backleg', type: 'open (step)', at: 0.8, minMoving: 2 },
     { id: 'tail', type: 'turn (sway)', at: 0.6 },
   ],
-  solar: ['sun', 'mercury', 'venus', 'moon', 'earth', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune']
-    .map(id => (id === 'sun' ? { id, type: 'pulse (light swells)', at: 0.9, light: 'sun' } : { id, type: 'spin (one turn)', at: 1.5 })),
+  solar: [], // #9: a tap only names the body (it keeps travelling and spinning)
   'dino/inside': [
     { id: 'skull', type: 'clip (roar)', at: 3.6 },
     { id: 'beak', type: 'swing (jaw)', at: 0.4 },
@@ -470,7 +482,7 @@ if (run('special')) {
 // 4b. camera (ticket #8): first tap → calm glide to a good view of the part (preset or automatic), part
 //     roughly centred and big enough; a second tap when already framed → no move; fit all → home view.
 //     One contact sheet per object (camera-sheet.jpeg) + one for sub-pieces (camera-kids.jpeg).
-if (run('camera')) {
+if (run('camera') && GLIDE) {
   const { context, page } = await newPage();
   await page.goto(BASE + '#' + OBJ);
   await ready(page);
@@ -597,7 +609,8 @@ if (run('swap') && SWAP && !INSIDE) {
   await context.close();
 }
 
-// 4d. travelling parts (config "orbits"): tap = stands still, tap empty = goes on, the camera travels along ------
+// 4d. travelling parts (config "orbits", #9): a tap only names the body – nothing stops, the camera stays,
+//     the bodies keep travelling (and spinning) while the name shows; small moving bodies can be tapped.
 if (run('orbits') && cfg.orbits) {
   const { context, page } = await newPage();
   await page.goto(BASE + '#' + OBJ);
@@ -606,30 +619,21 @@ if (run('orbits') && cfg.orbits) {
   const orbits = () => V(page, 'orbits');
   const a = await orbits(); await sleep(1500); const b = await orbits();
   check('orbits: all turn on their own', Object.keys(a).every(k => b[k].a > a[k].a), `${Object.keys(a).length} turning nodes`);
+  const same = (x, y) => x.every((v, i) => Math.abs(v - y[i]) < 1e-6);
+  const cam0 = await V(page, 'camera');
   results.orbits = [];
-  const travel = cfg.orbits.filter(o => !o.keep).map(o => o.node.replace(/[\^$]/g, ''));
   for (const p of cfg.parts) {
-    await fit(page);
-    await sleep(300);
+    const t0 = await orbits();
     const r = await tapPart(page, p.id);
     if (!r) { check(`orbits: ${p.id} tapped`, false, 'no point'); continue; }
-    const t0 = await orbits(); await glided(page); await sleep(700); const t1 = await orbits();
-    const own = travel.filter(n => n.startsWith(p.id + '_'));
-    const stopped = own.every(n => t1[n].a === t0[n].a && t1[n].rate === 0);
-    const f = await V(page, 'framing');
-    // the sky somewhere without a body: deselect
-    const e = await V(page, 'probe', [null]);
-    if (e) await page.mouse.click(e.x, e.y);
-    await sleep(1800);
-    const t2 = await orbits(), sel = await V(page, 'selected');
-    const again = travel.every(n => t2[n].a > t1[n].a && t2[n].rate > 0);
-    const kept = await page.evaluate(id => { // still in the middle, although it travels again
-      const { cur, cam, THREE } = KhamPha.viewer.internals(), m = cur.data.get(id).meshes[0], c = m.getWorldPosition(new THREE.Vector3()).project(cam);
-      return [c.x, c.y];
-    }, p.id);
-    results.orbits.push({ id: p.id, own, stopped, again, framing: f, kept });
-    check(`orbits: ${p.id} ${own.length ? 'stops when tapped, ' : ''}goes on after a tap on empty sky, camera travels along`,
-      stopped && again && e && !sel && Math.hypot(...kept) < 0.05, `size ${f?.size}`);
+    await sleep(900);
+    const t1 = await orbits(), name = await label(page);
+    const allOn = Object.keys(t0).every(k => t1[k].a > t0[k].a && t1[k].rate > 0);
+    const camSame = same(cam0, await V(page, 'camera')) && !(await V(page, 'gliding'));
+    const noAmber = (await V(page, 'glow')).every(([, v]) => !v);
+    results.orbits.push({ id: p.id, name, allOn, camSame, noAmber, view: r.view });
+    check(`orbits: ${p.id} → "${name}", everything keeps moving, camera stays, no amber`, name === p.vi && allOn && (r.view !== 'front' || camSame) && noAmber);
+    if (r.view !== 'front') { await V(page, 'look', [cfg.view.dir]); }
   }
   await fit(page);
   await V(page, 'speed', [40]); await sleep(4000); await V(page, 'speed', [1]);

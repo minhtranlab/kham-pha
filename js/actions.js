@@ -58,9 +58,15 @@ export const AMBER = 0xffb400;
 // Does this action move something (or light up)? Parts that do need no amber glow.
 export const moves = a => !!(a && a.type && a.type !== 'glow');
 
-// Amber pulse for 1.6 s, then a steady soft glow while the part stays selected.
+// Short amber flash on every tap: fades in (0.2 s), holds (1.2 s), fades out (0.5 s), then 0 – the part
+// goes back to normal even while it stays selected. Plays together with the part's movement.
+export const FLASH = { up: 0.2, hold: 1.2, down: 0.5, level: 0.6 };
+export const FLASH_S = FLASH.up + FLASH.hold + FLASH.down;
 export function glowLevel(t) {
-  return t < 1.6 ? 0.45 + 0.35 * Math.sin(t * 8) : 0.4;
+  const { up, hold, down, level } = FLASH;
+  if (t <= 0 || t >= FLASH_S) return 0;
+  const s = x => 0.5 - 0.5 * Math.cos(Math.PI * x);
+  return level * (t < up ? s(t / up) : t < up + hold ? 1 : 1 - s((t - up - hold) / down));
 }
 
 const ease = x => (x <= 0 ? 0 : x >= 1 ? 1 : 0.5 - 0.5 * Math.cos(Math.PI * x));
