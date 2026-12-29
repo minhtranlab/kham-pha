@@ -44,6 +44,7 @@
   "shadow": false,
   "tapPad": 24,
   "flash": false,
+  "paint": false,
   "glide": false,
   "lights": {"environment": 0.42, "sun": 0, "lamp": {"node": "^sun$", "intensity": 3.2}},
   "halos": [

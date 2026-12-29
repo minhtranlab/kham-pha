@@ -12,7 +12,11 @@ const LABEL_MS = 4500;
 const $ = id => document.getElementById(id);
 const configs = new Map();
 let lang = readLang();
-let viewer = null, current = null, shown = null, hideTimer = 0, xray = false;
+let viewer = null, current = null, shown = null, hideTimer = 0, xray = false, painting = false;
+// Paint mode (#10): kid-friendly colours (not neon), then "back to original" (long press: the whole object).
+const PAINTS = ['#D9463B', '#EF8B2C', '#F2C531', '#4CAF6A', '#3B7DD8', '#8A5CC7', '#EE8FB5', '#F4F2EE', '#26272B'];
+const LONG_MS = 700;
+let brush = PAINTS[0];
 
 // Offline: register the service worker first and, on the very first open, let it take control before
 // a model is requested – the model then goes through it once and is kept (no second download).
@@ -84,13 +88,58 @@ function toggleXray(on) {
   $('xray').setAttribute('aria-pressed', String(on));
 }
 
+function setPainting(on) {
+  painting = on;
+  $('paint').setAttribute('aria-pressed', String(on));
+  $('swatches').hidden = !on;
+  show(null);
+  viewer?.setBrush(on ? brush : null);
+}
+
+function buildSwatches() {
+  const box = $('swatches');
+  const pick = (b, c) => {
+    brush = c;
+    for (const x of box.children) x.setAttribute('aria-pressed', String(x === b));
+    if (painting) viewer?.setBrush(c);
+  };
+  for (const c of PAINTS) {
+    const b = document.createElement('button');
+    b.style.setProperty('--c', c);
+    b.setAttribute('aria-label', c);
+    b.setAttribute('aria-pressed', String(c === brush));
+    b.addEventListener('click', () => pick(b, c));
+    box.append(b);
+  }
+  const r = document.createElement('button');
+  r.className = 'reset';
+  r.setAttribute('aria-label', 'Màu gốc');
+  r.setAttribute('aria-pressed', 'false');
+  r.innerHTML = '<svg viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 15a8.5 8.5 0 1 0 2.6-6.1"/><path d="M5.5 4.5v5.6h5.6"/></svg>';
+  // tap: the brush puts parts back to their own colour · long press: the whole object back to its own colours
+  let timer = 0, long = false, t0 = 0;
+  const wipe = () => {
+    long = true;
+    viewer?.paintClear();
+    r.classList.remove('done'); void r.offsetWidth; r.classList.add('done');
+  };
+  r.addEventListener('pointerdown', () => { long = false; t0 = performance.now(); timer = setTimeout(wipe, LONG_MS); });
+  // a busy frame can hold the timer back: the time held down decides as well
+  r.addEventListener('pointerup', () => { clearTimeout(timer); if (!long && performance.now() - t0 >= LONG_MS) wipe(); });
+  r.addEventListener('pointerleave', () => clearTimeout(timer));
+  r.addEventListener('pointercancel', () => clearTimeout(timer));
+  r.addEventListener('contextmenu', e => e.preventDefault());
+  r.addEventListener('click', () => { if (!long) pick(r, 'reset'); });
+  box.append(r);
+}
+
 function setProgress(f) {
   $('loadbar').style.width = Math.round(Math.min(1, f) * 100) + '%';
 }
 
 function showHome() {
   current = null;
-  show(null);
+  setPainting(false);
   viewer?.close();
   $('credit').classList.remove('show');
   $('obj').hidden = true;
@@ -114,6 +163,8 @@ async function openObject(id) {
     $('credit').textContent = cfg.credit || '';
     $('obj').style.background = cfg.space?.color || ''; // a dark sky, where the object has one
     $('xray').hidden = !cfg.xray; // no x-ray for this object: no eye button
+    $('paint').hidden = cfg.paint === false; // no paint mode for this object (solar system)
+    setPainting(false);
     viewer ??= createViewer($('stage'), { onPick: show, onProgress: setProgress });
     if (cfg.xray?.variant) toggleXray(false); // outside first, whatever the last object showed
     viewer.setXray(xray);
@@ -150,6 +201,7 @@ function buildHome() {
 }
 
 buildHome();
+buildSwatches();
 setLang(lang);
 initSpeech();
 try { document.fonts.load('900 1em Nunito', 'Aa Đèn'); } catch (e) { /* ignore */ }
@@ -162,6 +214,7 @@ $('xray').addEventListener('click', () => {
   toggleXray(!xray);
   viewer?.setXray(xray);
 });
+$('paint').addEventListener('click', () => setPainting(!painting));
 $('info').addEventListener('click', () => $('credit').classList.toggle('show'));
 addEventListener('hashchange', route);
 route();

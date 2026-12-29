@@ -102,6 +102,7 @@ function regionMarkers(regions) {
 function prepMaterial(mat) {
   const m = mat.clone(); // own copy: glow and x-ray must not leak to meshes sharing a material
   if (m.transmission > 0) { m.transmission = 0; m.transparent = true; m.opacity = GLASS_OPACITY; }
+  m.userData.glass = m.transparent && m.opacity < 0.7; // paint mode: glass only gets a light tint
   m.userData.base = { op: m.opacity, tr: m.transparent, dw: m.depthWrite, em: m.emissive?.clone(), ei: m.emissiveIntensity };
   return m;
 }
@@ -149,6 +150,59 @@ function emit(o, k, light) {
     } else if (k > 0) { m.emissive.setHex(AMBER); m.emissiveIntensity = k; }
     else { m.emissive.copy(b.em); m.emissiveIntensity = b.ei; }
   }
+}
+
+// --- paint mode (#10) -------------------------------------------------------------------------------------
+// A painted material keeps its texture detail, roughness, metalness and lights: the colour it would show is
+// turned to brightness (relative to the material's average brightness) and multiplied by the paint colour.
+// Glass gets a light tint only. Materials are patched the first time they are painted (one shared shader).
+const PAINT_GLASS = 0.35;
+const avgCache = new WeakMap();
+const lum = c => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+function averageLum(mat) { // average linear brightness of colour × texture (the texture is sampled once, small)
+  let a = lum(mat.color || WHITE);
+  const img = mat.map?.image;
+  if (img) {
+    if (!avgCache.has(img)) {
+      let v = 0.5;
+      try {
+        const cv = document.createElement('canvas'); cv.width = cv.height = 32;
+        const cx = cv.getContext('2d', { willReadFrequently: true });
+        cx.drawImage(img, 0, 0, 32, 32);
+        const d = cx.getImageData(0, 0, 32, 32).data, lin = x => (x /= 255) <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+        let sum = 0, n = 0;
+        for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 16) { sum += 0.2126 * lin(d[i]) + 0.7152 * lin(d[i + 1]) + 0.0722 * lin(d[i + 2]); n++; }
+        if (n) v = sum / n;
+      } catch (e) { /* unreadable picture: a middle value */ }
+      avgCache.set(img, v);
+    }
+    a *= avgCache.get(img);
+  }
+  return Math.max(0.02, a);
+}
+function paintHook(shader) {
+  const u = this.userData.paintU;
+  Object.assign(shader.uniforms, { uPaint: u.color, uPaintOn: u.on, uPaintAvg: u.avg });
+  shader.fragmentShader = shader.fragmentShader
+    .replace('void main() {', 'uniform vec3 uPaint;\nuniform float uPaintOn;\nuniform float uPaintAvg;\nvoid main() {')
+    .replace('#include <map_fragment>', `#include <map_fragment>
+  if (uPaintOn > 0.0) {
+    float pl = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+    diffuseColor.rgb = mix(diffuseColor.rgb, uPaint * clamp(pl / uPaintAvg, 0.3, 1.5), uPaintOn);
+  }`);
+}
+const paintKey = () => 'paint1';
+function paintMaterial(mat, color) { // color: '#rrggbb', or null = original
+  if (!mat.userData.paintU) {
+    if (!color) return;
+    mat.userData.paintU = { color: { value: new THREE.Color() }, on: { value: 0 }, avg: { value: averageLum(mat) } };
+    mat.onBeforeCompile = paintHook;
+    mat.customProgramCacheKey = paintKey;
+    mat.needsUpdate = true;
+  }
+  const u = mat.userData.paintU;
+  if (color) u.color.value.set(color);
+  u.on.value = color ? (mat.userData.glass ? PAINT_GLASS : 1) : 0;
 }
 
 function ghostMaterial() {
@@ -463,6 +517,36 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
     return o;
   }
 
+  // Paint mode (#10): brush = '#rrggbb' or 'reset' while the palette is open, null = explore. What is painted is
+  // kept per object side in localStorage: {"<unit>": "#hex", "<unit>/<sub-piece id>": "#hex" | null (= original)}.
+  let brush = null;
+  const PAINT_STORE = 'khampha.paint.';
+  const paintMeshes = (o, key) => { const [unit, kid] = key.split('/'); return (o.units.get(unit) || []).filter(m => !kid || m.userData.info.kid?.id === kid); };
+  const applyPaint = (o, key, color) => { for (const m of paintMeshes(o, key)) for (const mat of [].concat(m.userData.solid || m.material)) paintMaterial(mat, color); };
+  const savePaint = o => { try { localStorage.setItem(PAINT_STORE + o.pid, JSON.stringify(o.paint)); } catch (e) { /* private mode: not remembered */ } };
+  function loadPaint(o, pid) {
+    o.pid = pid;
+    try { o.paint = JSON.parse(localStorage.getItem(PAINT_STORE + pid)) || {}; } catch (e) { o.paint = {}; }
+    for (const k of Object.keys(o.paint).sort((a, b) => a.includes('/') - b.includes('/'))) applyPaint(o, k, o.paint[k]); // units, then sub-pieces
+  }
+  function paintItem(o, unit, kid, color) { // color null = back to the original
+    if (kid) {
+      const key = unit + '/' + kid.id;
+      if (color) o.paint[key] = color; else if (o.paint[unit]) o.paint[key] = null; else delete o.paint[key];
+      applyPaint(o, key, color);
+    } else { // the whole unit, its sub-pieces with it
+      for (const k of Object.keys(o.paint)) if (k.startsWith(unit + '/')) delete o.paint[k];
+      if (color) o.paint[unit] = color; else delete o.paint[unit];
+      applyPaint(o, unit, color);
+    }
+    savePaint(o);
+  }
+  function clearPaint(o) {
+    for (const unit of o.units.keys()) applyPaint(o, unit, null);
+    o.paint = {};
+    savePaint(o);
+  }
+
   // An object is one model, or two: with "xray": {"variant": {"model", "parts", …}} the eye button swaps the
   // outside for that inside model (o.alt), which shares its place, size and floor shadow.
   function load(id, base, cfg) {
@@ -472,8 +556,10 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
         e => { if (e.total) { done[i] = e.loaded / e.total; onProgress(done.reduce((a, b) => a + b) / done.length); } }, reject));
       loaded.set(id, Promise.all(files.map(get)).then(([g, inside]) => {
         const o = build(g.scene, cfg, base, g.animations);
+        loadPaint(o, id);
         if (inside) {
           o.alt = build(inside.scene, { view: cfg.view, ...cfg.xray.variant }, base, inside.animations, o);
+          loadPaint(o.alt, id + '~inside');
           prepFade(o);
           showSide(o, false);
         }
@@ -734,6 +820,15 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
     const hit = hitNear(x, y);
     lastTap = { x, y, unit: hit?.unit ?? null };
     if (!hit) { select(null); onPick(null); return; } // empty space: deselect only, the view stays
+    if (brush) { // paint mode: the tap paints (or resets) the part and says its name – no movement, camera or amber
+      const kid = sel && sel.unit === hit.unit ? hit.part.kids.find(k => inRegions(k.regions, hit.local)) || hit.kid : null;
+      const item = kid || hit.part;
+      select({ unit: hit.unit, item, objs: [], kid: !!kid });
+      sel.glow = false;
+      onPick(item);
+      if (cur.cfg.paint !== false && hit.part.paint !== false && item.paint !== false) paintItem(cur, hit.unit, kid, brush === 'reset' ? null : brush);
+      return;
+    }
     const objs = cur.data.get(hit.unit)?.glow || cur.units.get(hit.unit) || cur.markers.get(hit.part) || [];
     if (sel && sel.unit === hit.unit) {
       // second tap on the selected unit: its sub-piece, if the tap is on one (glow + name, no movement)
@@ -867,6 +962,16 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
         cur = next;
         showSide(main, on, true);
       } else setGhost(cur, on);
+    },
+    // paint mode: '#rrggbb' or 'reset' = the brush, null = back to exploring
+    setBrush(c) { const was = !!brush; brush = c || null; if (was !== !!brush) select(null); }, // a new colour keeps the selection
+    paintClear() { if (main) for (const o of [main, main.alt].filter(Boolean)) clearPaint(o); }, // the whole object, both sides
+    painted() { return cur ? { ...cur.paint } : {}; },
+    // paint shown on unit `key` (or "unit/kid"): colour of its first material, null = original
+    paintOf(key) {
+      const m = cur && paintMeshes(cur, key).find(x => key.includes('/') || !x.userData.info.kid || !((key + '/' + x.userData.info.kid.id) in cur.paint)); // a unit: a mesh not painted on its own
+      const u = m && [].concat(m.userData.solid || m.material)[0].userData.paintU;
+      return u && u.on.value > 0 ? '#' + u.color.value.getHexString() : null;
     },
     fitAll() {
       if (!cur) return;
