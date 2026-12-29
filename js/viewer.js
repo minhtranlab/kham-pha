@@ -658,6 +658,161 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {}, o
     }
   }
 
+  // --- "fly" (config, #13): the Sun flies through the Milky Way ------------------------------------------------
+  // On: the orbit plane turns so the way the Sun flies is `angle` degrees off it (≈60° in the real sky), the Sun
+  // then flies steadily along `toward` (`pace` units/s) and every `trails` node leaves a thin soft trail in its
+  // own colour – a helix – that fades after `turns` rounds (`period` = its orbit's seconds; at most `maxLife` s,
+  // `points` points). Orbits run `speed` × faster. The camera keeps the Sun in view: everything is drawn in the
+  // Sun's frame, so the trails and a faint field of `dust` stars drift backwards past it. Taps work as always.
+  const FLY_S = GLIDE_MS / 1000, FLY_RAMP_S = 1.6, FLY_OUT_S = 0.7;
+  const ease = x => (x < 0.5 ? 4 * x ** 3 : 1 - (2 - 2 * x) ** 3 / 2);
+  const TRAIL_VS = `uniform vec2 res; uniform float width;
+attribute vec3 prev; attribute vec3 next; attribute float side; attribute float fade;
+varying float vF; varying float vS;
+void main() {
+  mat4 m = projectionMatrix * modelViewMatrix;
+  vec4 c = m * vec4(position, 1.0), p = m * vec4(prev, 1.0), n = m * vec4(next, 1.0);
+  vec2 d = (n.xy / n.w - p.xy / p.w) * res;
+  float l = length(d);
+  d = l > 1e-5 ? d / l : vec2(1.0, 0.0);
+  c.xy += vec2(-d.y, d.x) * side * width / res * c.w;
+  vF = fade; vS = side;
+  gl_Position = c;
+}`;
+  const TRAIL_FS = `uniform vec3 color; uniform float opacity; varying float vF; varying float vS;
+void main() {
+  float e = 1.0 - smoothstep(0.3, 1.0, abs(vS));
+  gl_FragColor = linearToOutputTexel(vec4(color * vF * e * opacity, 1.0));
+}`;
+  let fl = null; // the open object's fly state, built on the first switch-on
+  function flyBuild(o) {
+    const f = o.cfg.fly, Y = new THREE.Vector3(0, 1, 0);
+    o.holder.quaternion.identity(); o.holder.position.set(0, 0, 0); o.holder.updateMatrixWorld(true);
+    const pivot = nodesOf(o.root, f.pivot || '^sun$', '')[0].getWorldPosition(new THREE.Vector3());
+    const dir = new THREE.Vector3(...(f.toward || [1, 0, 0])).normalize();
+    const R = new THREE.Quaternion().setFromAxisAngle(Y.clone().cross(dir).normalize(), THREE.MathUtils.degToRad(90 - (f.angle ?? 60)));
+    const group = new THREE.Group(), res = new THREE.Vector2();
+    const trails = (f.trails || []).map(t => {
+      const node = nodesOf(o.root, t.node, '')[0];
+      const life = Math.min(t.life ?? (f.turns ?? 1.6) * t.period / (f.speed ?? 1), f.maxLife ?? 100);
+      const N = f.points ?? 200, geo = new THREE.BufferGeometry();
+      for (const [k, n] of [['position', 3], ['prev', 3], ['next', 3], ['side', 1], ['fade', 1]]) {
+        const a = new THREE.BufferAttribute(new Float32Array(N * 2 * n), n);
+        a.setUsage(THREE.DynamicDrawUsage);
+        geo.setAttribute(k, a);
+      }
+      const side = geo.attributes.side.array;
+      for (let i = 0; i < N; i++) { side[2 * i] = -1; side[2 * i + 1] = 1; }
+      const idx = [];
+      for (let i = 0; i < N - 1; i++) idx.push(2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 1, 2 * i + 3, 2 * i + 2);
+      geo.setIndex(idx);
+      geo.setDrawRange(0, 0);
+      const mat = new THREE.ShaderMaterial({
+        uniforms: { color: { value: new THREE.Color(t.color) }, opacity: { value: 1 }, width: { value: 1 }, res: { value: res } },
+        vertexShader: TRAIL_VS, fragmentShader: TRAIL_FS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.frustumCulled = false;
+      mesh.raycast = () => {};
+      group.add(mesh);
+      return { node, life, step: life / (N - 2), N, g: new Float32Array(N * 3), at: new Float64Array(N), n: 0, mesh, width: t.width ?? f.width ?? 1.2 };
+    });
+    // faint stars nearby: a box round the Sun, wrapped, so they keep drifting past
+    const nd = f.dust ?? 500, B = o.radius * (f.dustBox ?? 6), seeds = new Float32Array(nd * 3), col = new Float32Array(nd * 3);
+    let seed = 11;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let i = 0; i < nd; i++) {
+      for (let j = 0; j < 3; j++) seeds[i * 3 + j] = (rnd() - 0.5) * B;
+      const b = 0.25 + 0.55 * rnd() ** 3;
+      col.set([b, b, b * (1 + 0.15 * rnd())], i * 3);
+    }
+    const dg = new THREE.BufferGeometry();
+    dg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(nd * 3), 3).setUsage(THREE.DynamicDrawUsage));
+    dg.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    const dust = new THREE.Points(dg, new THREE.PointsMaterial({ size: 1.7, sizeAttenuation: false, vertexColors: true, transparent: true, opacity: 0, depthWrite: false, toneMapped: false }));
+    dust.frustumCulled = false;
+    dust.raycast = () => {};
+    scene.add(group, dust);
+    return { o, f, on: false, k: 0, ramp: 0, out: 0, t: 0, D: new THREE.Vector3(), V: dir.multiplyScalar(f.pace ?? 0.3), pivot, R, group, trails, dust, seeds, B, res };
+  }
+  function flyReset() {
+    if (!fl) return;
+    fl.o.holder.quaternion.identity(); fl.o.holder.position.set(0, 0, 0); fl.o.holder.updateMatrixWorld(true);
+    scene.remove(fl.group, fl.dust);
+    for (const t of fl.trails) { t.mesh.geometry.dispose(); t.mesh.material.dispose(); }
+    fl.dust.geometry.dispose(); fl.dust.material.dispose();
+    fl = null;
+  }
+  // before the orbits turn: the plane's tilt and the Sun's pace; returns how much faster the orbits run
+  function flyPre(dt) {
+    if (!fl) return 1;
+    fl.k = THREE.MathUtils.clamp(fl.k + (fl.on ? dt : -dt) / FLY_S, 0, 1);
+    const e = ease(fl.k), h = fl.o.holder;
+    h.quaternion.identity().slerp(fl.R, e);
+    h.position.copy(fl.pivot).sub(fl.pivot.clone().applyQuaternion(h.quaternion));
+    h.updateMatrixWorld(true);
+    fl.ramp = fl.on && fl.k >= 1 ? Math.min(1, fl.ramp + dt / FLY_RAMP_S) : 0;
+    if (fl.ramp < 1) fl.full = null; else fl.full ??= fl.t; // tests: since when the Sun flies at full pace
+    fl.D.addScaledVector(fl.V, dt * THREE.MathUtils.smoothstep(fl.ramp, 0, 1));
+    return 1 + ((fl.f.speed ?? 1) - 1) * e;
+  }
+  function trailPush(tr, p, now) {
+    if (tr.n >= tr.N) { tr.g.copyWithin(0, 3); tr.at.copyWithin(0, 1); tr.n--; }
+    tr.g.set([p.x, p.y, p.z], tr.n * 3); tr.at[tr.n] = now; tr.n++;
+  }
+  // after the orbits turned: trails (in the Sun's frame) and the drifting stars
+  function flyPost(dt) {
+    if (!fl) return;
+    fl.t += dt;
+    const now = fl.t, e = ease(fl.k), v = new THREE.Vector3();
+    fl.out = fl.on ? 1 : Math.max(0, fl.out - dt / FLY_OUT_S);
+    renderer.getDrawingBufferSize(fl.res);
+    for (const tr of fl.trails) {
+      if (fl.on && fl.ramp > 0) {
+        let drop = 0;
+        while (drop < tr.n - 1 && now - tr.at[drop] > tr.life) drop++;
+        if (drop) { tr.g.copyWithin(0, drop * 3, tr.n * 3); tr.at.copyWithin(0, drop, tr.n); tr.n -= drop; }
+        const p = tr.node.getWorldPosition(v).add(fl.D); // where it is in the galaxy
+        if (tr.n < 2 || now - tr.at[tr.n - 2] >= tr.step) trailPush(tr, p, now); // the head stays behind as a point
+        else { tr.g.set([p.x, p.y, p.z], (tr.n - 1) * 3); tr.at[tr.n - 1] = now; } // the head follows the body
+        if (tr.n < 2) trailPush(tr, p, now);
+      } else if (!fl.on && fl.out === 0) tr.n = 0;
+      const a = tr.mesh.geometry.attributes, n = tr.n, g = tr.g;
+      for (let i = 0; i < n; i++) {
+        const ip = Math.max(0, i - 1) * 3, inx = Math.min(n - 1, i + 1) * 3, f = Math.max(0, 1 - (now - tr.at[i]) / tr.life) ** 1.4;
+        for (let s = 0; s < 2; s++) {
+          const j = (2 * i + s) * 3;
+          a.position.array[j] = g[i * 3]; a.position.array[j + 1] = g[i * 3 + 1]; a.position.array[j + 2] = g[i * 3 + 2];
+          a.prev.array[j] = g[ip]; a.prev.array[j + 1] = g[ip + 1]; a.prev.array[j + 2] = g[ip + 2];
+          a.next.array[j] = g[inx]; a.next.array[j + 1] = g[inx + 1]; a.next.array[j + 2] = g[inx + 2];
+          a.fade.array[2 * i + s] = f;
+        }
+      }
+      for (const k of ['position', 'prev', 'next', 'fade']) { a[k].clearUpdateRanges(); a[k].addUpdateRange(0, n * 2 * a[k].itemSize); a[k].needsUpdate = true; }
+      tr.mesh.geometry.setDrawRange(0, Math.max(0, n - 1) * 6);
+      const u = tr.mesh.material.uniforms;
+      u.opacity.value = fl.out;
+      u.width.value = tr.width * renderer.getPixelRatio();
+    }
+    fl.group.position.copy(fl.D).negate();
+    fl.dust.material.opacity = e * (fl.f.dustOpacity ?? 0.9);
+    fl.dust.visible = e > 0;
+    if (e > 0) {
+      const pos = fl.dust.geometry.attributes.position, B = fl.B, c = fl.pivot, s = fl.seeds;
+      for (let i = 0; i < s.length; i += 3) for (let j = 0; j < 3; j++) {
+        const q = s[i + j] - fl.D.getComponent(j);
+        pos.array[i + j] = c.getComponent(j) + (((q + B / 2) % B) + B) % B - B / 2;
+      }
+      pos.needsUpdate = true;
+    }
+  }
+  function flyView() {
+    const h = homeView(cur), v = fl.f.view || {};
+    const t = fl.pivot.clone().addScaledVector(fl.V.clone().normalize(), -(v.lead ?? 0) * cur.radius);
+    const dir = new THREE.Vector3(...(v.dir || [-0.4, 0.35, 1])).normalize();
+    return { t, p: t.clone().addScaledVector(dir, h.p.distanceTo(h.t) * (v.distance ?? 1)) };
+  }
+
   function homeView(o, dir) {
     const v = dir ? { ...o.C.view, dir } : o.C.view;
     const t = new THREE.Vector3(0, o.size.y * v.targetY, 0);
@@ -930,7 +1085,9 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {}, o
       const dt = clock.last != null ? (now - clock.last) * clock.speed : 0;
       clock.t += dt;
       clock.last = now;
-      if (cur.orbits.length) turnOrbits(Math.min(dt / 1000, 0.25));
+      const step = Math.min(dt / 1000, 0.25), faster = flyPre(step);
+      if (cur.orbits.length) turnOrbits(step * faster);
+      flyPost(step);
     }
     if (camAnim) {
       const x = Math.min(1, (now - camAnim.t0) / GLIDE_MS);
@@ -980,7 +1137,8 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {}, o
     if (cur?.guides.length) { // "guides" (config): thin help lines, clear from far away, faint close up
       const h = homeView(cur), far = h.p.distanceTo(h.t);
       const k = THREE.MathUtils.clamp(THREE.MathUtils.mapLinear(cam.position.distanceTo(ctr.target), far * 0.35, far * 0.85, 0.16, 1), 0.16, 1);
-      for (const m of cur.guides) m.material.opacity = m.material.userData.base.op * k;
+      const away = fl ? 1 - ease(fl.k) : 1; // fly mode: the round paths fade away (the trails show the way)
+      for (const m of cur.guides) { m.material.opacity = m.material.userData.base.op * k * away; m.visible = away > 0; }
     }
     renderer.render(scene, cam);
   }
@@ -989,6 +1147,7 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {}, o
     // Show object `id` (config already fetched; base = folder URL ending in "/").
     async open(id, base, cfg) {
       const o = await load(id, base, cfg);
+      flyReset();
       if (main !== o) {
         if (main) scene.remove(main.holder);
         main = o;
@@ -1011,6 +1170,7 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {}, o
     },
     close() {
       select(null);
+      flyReset();
       if (cur) {
         cur.player.stopAll();
         if (main.alt) { (cur === main ? main.alt : main).player.stopAll(); showSide(main, cur !== main); }
@@ -1048,7 +1208,25 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {}, o
       select(null);
       onPick(null);
       follow = null;
-      fly(homeView(cur));
+      fly(fl?.on ? flyView() : homeView(cur));
+    },
+    // fly mode (#13): on = the Sun flies and the planets draw helices; off = back to the normal view
+    setFly(on) {
+      if (!cur?.cfg.fly || !!fl?.on === !!on) return;
+      if (!fl) fl = flyBuild(main);
+      fl.on = !!on;
+      if (on) { for (const t of fl.trails) t.n = 0; fl.ramp = 0; fl.out = 1; }
+      follow = null;
+      fly(on ? flyView() : homeView(cur));
+    },
+    // tests: fly state, and each trail's points as seen from the Sun (newest last)
+    flying() { return fl ? { on: fl.on, k: +fl.k.toFixed(3), ramp: +fl.ramp.toFixed(3), out: +fl.out.toFixed(3), counts: fl.trails.map(t => t.n), dust: fl.dust.visible } : null; },
+    trail(i) {
+      const t = fl?.trails[i];
+      if (!t) return null;
+      const out = [];
+      for (let j = 0; j < t.n; j++) out.push([t.g[j * 3] - fl.D.x - fl.pivot.x, t.g[j * 3 + 1] - fl.D.y - fl.pivot.y, t.g[j * 3 + 2] - fl.D.z - fl.pivot.z]);
+      return { name: t.node.name, life: t.life, points: out, ages: [...t.at.slice(0, t.n)].map(a => fl.t - a), pace: fl.V.length(), t: fl.t, full: fl.full == null ? null : fl.t - fl.full, dir: fl.V.clone().normalize().toArray(), normal: new THREE.Vector3(0, 1, 0).applyQuaternion(fl.R).toArray() };
     },
     // Test helpers: movements still running; largest distance of a movable node from its rest pose;
     // what every mesh was classified as (name → part[/child] or null).
@@ -1081,6 +1259,24 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {}, o
       for (let j = 0; j < 11; j++) for (let i = 0; i < 16; i++) {
         const h = hitAt(r.left + r.width * (0.05 + 0.9 * (i + 0.5) / 16), r.top + r.height * (0.05 + 0.9 * (j + 0.5) / 11));
         if (h && h.part.game !== false) hits.set(h.part.id, (hits.get(h.part.id) || 0) + 1);
+      }
+      // "game": {"minPx": n} (config, travelling bodies): a small body counts too when it is on screen, at least
+      // n px across (radius), and a tap on its middle really takes it (nothing in front; the tapPad helps the finger)
+      const minPx = cur.cfg.game?.minPx;
+      if (minPx && cur.orbits.length) {
+        const f = r.height / 2 / Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2), fwd = cam.getWorldDirection(new THREE.Vector3());
+        for (const [unit, meshes] of cur.units) {
+          const p = meshes[0].userData.info.part;
+          if (p.game === false || (hits.get(p.id) || 0) >= min) continue;
+          const g = meshes[0].geometry;
+          if (!g.boundingSphere) g.computeBoundingSphere();
+          const sp = g.boundingSphere.clone().applyMatrix4(meshes[0].matrixWorld), depth = sp.center.clone().sub(cam.position).dot(fwd);
+          if (depth <= 0 || sp.radius / depth * f < minPx) continue;
+          const q = sp.center.clone().project(cam);
+          if (Math.abs(q.x) > 0.85 || Math.abs(q.y) > 0.85) continue;
+          const h = hitNear(r.left + (q.x + 1) / 2 * r.width, r.top + (1 - q.y) / 2 * r.height);
+          if (h && h.unit === unit) hits.set(p.id, min);
+        }
       }
       return cur.C.parts.filter(p => (hits.get(p.id) || 0) >= min).map(p => p.id);
     },

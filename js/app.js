@@ -113,6 +113,15 @@ function setGame(on) {
   } else game.stop();
 }
 
+// Fly mode (#13, solar system): the Sun flies through the Milky Way. A running game round ends.
+let flying = false;
+function setFly(on) {
+  setGame(false);
+  flying = on;
+  $('fly').setAttribute('aria-pressed', String(on));
+  viewer?.setFly(on);
+}
+
 function toggleXray(on) {
   xray = on;
   $('xray').setAttribute('aria-pressed', String(on));
@@ -170,6 +179,8 @@ function setProgress(f) {
 
 function showHome() {
   setGame(false);
+  flying = false;
+  $('fly').setAttribute('aria-pressed', 'false');
   current = null;
   cancelSounds();
   setPainting(false);
@@ -182,6 +193,8 @@ function showHome() {
 
 async function openObject(id) {
   setGame(false);
+  flying = false; // the viewer starts every object in its normal view
+  $('fly').setAttribute('aria-pressed', 'false');
   current = id;
   show(null);
   $('credit').classList.remove('show');
@@ -199,6 +212,7 @@ async function openObject(id) {
     $('obj').style.background = cfg.space?.color || ''; // a dark sky, where the object has one
     $('xray').hidden = !cfg.xray; // no x-ray for this object: no eye button
     $('paint').hidden = cfg.paint === false; // no paint mode for this object (solar system)
+    $('fly').hidden = !cfg.fly; // fly mode only where the object has one (solar system)
     setPainting(false);
     viewer ??= createViewer($('stage'), { onPick: show, onProgress: setProgress, onSound: playSound });
     if (cfg.xray?.variant) toggleXray(false); // outside first, whatever the last object showed
@@ -252,6 +266,7 @@ $('xray').addEventListener('click', () => {
   viewer?.setXray(xray);
 });
 $('paint').addEventListener('click', () => setPainting(!painting));
+$('fly').addEventListener('click', () => { if (document.body.dataset.ready) setFly(!flying); });
 $('game').addEventListener('click', () => { if (document.body.dataset.ready) setGame(!game); });
 $('info').addEventListener('click', () => $('credit').classList.toggle('show'));
 addEventListener('hashchange', route);

@@ -48,7 +48,7 @@ button:focus-visible{outline:3px solid var(--hi);outline-offset:3px}
 .flags svg{width:100%;height:100%;display:block}
 .tools{position:absolute;display:flex;gap:12px}
 .tools .btn{position:static}
-#xray[aria-pressed=true],#paint[aria-pressed=true],#game[aria-pressed=true]{background:var(--hi);color:#1d1f22}
+#xray[aria-pressed=true],#paint[aria-pressed=true],#game[aria-pressed=true],#fly[aria-pressed=true]{background:var(--hi);color:#1d1f22}
 /* paint mode (#10): a column of big round colours on the left, no text */
 .swatches{position:absolute;left:max(16px,env(safe-area-inset-left));top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:clamp(6px,1.2vh,12px);padding:10px;border-radius:40px;background:var(--btn);box-shadow:var(--sh)}
 .swatches button{width:clamp(40px,6vh,54px);height:clamp(40px,6vh,54px);border-radius:50%;background:var(--c);box-shadow:inset 0 0 0 2px rgba(0,0,0,.12);transition:transform .15s,box-shadow .15s;display:grid;place-items:center}
@@ -94,6 +94,7 @@ button:focus-visible{outline:3px solid var(--hi);outline-offset:3px}
 
   <div class="tools bottom right">
     <button class="btn" id="game" aria-pressed="false" aria-label="Trò chơi: … ở đâu?"><svg viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="13" cy="13" r="8.5"/><path d="m19.3 19.3 6.2 6.2"/><path d="M10.4 10.9a2.7 2.7 0 1 1 3.9 2.4c-.8.4-1.3 1-1.3 1.9"/><circle cx="13" cy="17.6" r=".5" fill="currentColor"/></svg></button>
+    <button class="btn" id="fly" aria-pressed="false" aria-label="Bay trong Ngân Hà" hidden><svg viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><circle cx="22.5" cy="15" r="4.6" fill="currentColor" stroke="none"/><path d="M2.5 15c1.4-4.6 3.1-4.6 4.5 0s3.1 4.6 4.5 0 3.1-4.6 4.5 0"/><path d="M4 22.5h7M6.5 7.5h6" stroke-width="1.8" opacity=".5"/></svg></button>
     <button class="btn" id="paint" aria-pressed="false" aria-label="Tô màu"><svg viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linejoin="round"><path d="M15 3.5C8.4 3.5 3.5 8.3 3.5 14.4c0 6.2 5 11.6 10.9 11.6 1.9 0 2.6-1.1 2.6-2.3 0-1.6-1.3-2.2-1.3-3.7 0-1.4 1.1-2.4 2.6-2.4h3.1c3.1 0 5.1-2.3 5.1-5.3C26.5 7.9 21.4 3.5 15 3.5Z"/><circle cx="9.3" cy="13" r="1.9" fill="#E5533D" stroke="none"/><circle cx="12.6" cy="8.4" r="1.9" fill="#F2C531" stroke="none"/><circle cx="18.2" cy="8.2" r="1.9" fill="#4CAF6A" stroke="none"/><circle cx="21.9" cy="12.4" r="1.9" fill="#3B7DD8" stroke="none"/></svg></button>
     <button class="btn" id="xray" aria-pressed="false" aria-label="Nhìn xuyên thấu"><svg viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M2 15s5-8 13-8 13 8 13 8-5 8-13 8S2 15 2 15Z"/><circle cx="15" cy="15" r="4.5"/><path d="M4 4 7 7M26 4l-3 3M4 26l3-3M26 26l-3-3"/></svg></button>
     <button class="btn" id="fit" aria-label="Xem cả mô hình"><svg viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11V4h7M26 11V4h-7M4 19v7h7M26 19v7h-7"/></svg></button>

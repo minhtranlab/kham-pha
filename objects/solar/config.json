@@ -43,6 +43,23 @@
   "thumb": {"place": {"jupiter_at": [-3.7, -2, 3], "saturn_at": [4.6, 1.9, 1], "earth_at": [3.1, -2.1, 4], "mars_at": [0.2, -3.1, 4], "venus_at": [-4.3, 2, 0]}, "turn": {"moon_orbit": 265, "saturn_orbit": -62}, "hide": "^(path_|mercury_orbit|uranus_orbit|neptune_orbit)", "target": [0, 0, 0], "from": [0, 5, 34]},
   "shadow": false,
   "tapPad": 24,
+  "game": {"minPx": 5},
+  "fly": {
+    "pivot": "^sun$", "toward": [1, 0, 0], "angle": 60, "pace": 0.4, "speed": 4, "turns": 1.3, "maxLife": 60, "points": 200, "width": 1.2,
+    "dust": 500, "dustBox": 6,
+    "view": {"dir": [0.3, 0.42, 0.9], "distance": 1, "lead": 0.2},
+    "trails": [
+      {"node": "^sun$", "color": "#ffb04a", "life": 30, "width": 2},
+      {"node": "^mercury$", "color": "#c9bfb4", "period": 60},
+      {"node": "^venus$", "color": "#f0c879", "period": 85},
+      {"node": "^earth$", "color": "#5aa2ff", "period": 110},
+      {"node": "^mars$", "color": "#ff6a3d", "period": 140},
+      {"node": "^jupiter$", "color": "#e3ad72", "period": 200},
+      {"node": "^saturn$", "color": "#f0d896", "period": 260},
+      {"node": "^uranus$", "color": "#8fe8ee", "period": 320},
+      {"node": "^neptune$", "color": "#5b7bff", "period": 380}
+    ]
+  },
   "flash": false,
   "paint": false,
   "glide": false,
