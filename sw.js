@@ -5,7 +5,7 @@
 // offline after the first open on wifi. A model already being downloaded is never fetched a second time.
 // FILES, MODELS and VERSION are rewritten by `node tools/update-sw.mjs` (VERSION = hash of all
 // files): any change gives a new shell cache; a model is fetched again only if its own hash changed.
-const VERSION = 'f5b77507b0';
+const VERSION = '0785774efd';
 const FILES = [
   './',
   'icons/icon-180.png',
@@ -16,6 +16,7 @@ const FILES = [
   'index.html',
   'js/actions.js',
   'js/app.js',
+  'js/sound.js',
   'js/speech.js',
   'js/viewer.js',
   'manifest.webmanifest',
@@ -27,6 +28,20 @@ const FILES = [
   'objects/rover/thumb.png',
   'objects/solar/config.json',
   'objects/solar/thumb.png',
+  'sounds/celebrate.mp3',
+  'sounds/correct.mp3',
+  'sounds/door.mp3',
+  'sounds/engine.mp3',
+  'sounds/gravel.mp3',
+  'sounds/horn.mp3',
+  'sounds/roar.mp3',
+  'sounds/rotor.mp3',
+  'sounds/servo.mp3',
+  'sounds/sounds.json',
+  'sounds/step.mp3',
+  'sounds/swish.mp3',
+  'sounds/tick.mp3',
+  'sounds/wiper.mp3',
   'vendor/fonts/nunito-latin-900-normal.woff2',
   'vendor/fonts/nunito-vietnamese-900-normal.woff2',
   'vendor/fonts/nunito.css',

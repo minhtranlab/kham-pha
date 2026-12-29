@@ -1,6 +1,7 @@
 // js/app.js – navigation (#home, #<object id>), flags + remembered language, buttons, name pill.
 import { createViewer } from './viewer.js';
 import { initSpeech, say } from './speech.js';
+import { initSound, play as playSound, preload as preloadSounds, soundsOf, cancel as cancelSounds, log as soundLog } from './sound.js';
 
 // Objects on the home screen, in order. A new object = folder objects/<id>/ + its id here
 // (then run `node tools/update-sw.mjs` so it is cached for offline use).
@@ -139,6 +140,7 @@ function setProgress(f) {
 
 function showHome() {
   current = null;
+  cancelSounds();
   setPainting(false);
   viewer?.close();
   $('credit').classList.remove('show');
@@ -160,12 +162,13 @@ async function openObject(id) {
   delete document.body.dataset.ready;
   try {
     const cfg = await getConfig(id);
+    preloadSounds(soundsOf(cfg)); // decoded before the first tap
     $('credit').textContent = cfg.credit || '';
     $('obj').style.background = cfg.space?.color || ''; // a dark sky, where the object has one
     $('xray').hidden = !cfg.xray; // no x-ray for this object: no eye button
     $('paint').hidden = cfg.paint === false; // no paint mode for this object (solar system)
     setPainting(false);
-    viewer ??= createViewer($('stage'), { onPick: show, onProgress: setProgress });
+    viewer ??= createViewer($('stage'), { onPick: show, onProgress: setProgress, onSound: playSound });
     if (cfg.xray?.variant) toggleXray(false); // outside first, whatever the last object showed
     viewer.setXray(xray);
     await swReady;
@@ -204,6 +207,7 @@ buildHome();
 buildSwatches();
 setLang(lang);
 initSpeech();
+initSound();
 try { document.fonts.load('900 1em Nunito', 'Aa Đèn'); } catch (e) { /* ignore */ }
 
 $('fvi').addEventListener('click', () => setLang('vi'));
@@ -219,5 +223,5 @@ $('info').addEventListener('click', () => $('credit').classList.toggle('show'));
 addEventListener('hashchange', route);
 route();
 
-window.KhamPha = { get viewer() { return viewer; } }; // for tools/test.mjs
+window.KhamPha = { get viewer() { return viewer; }, sounds: soundLog }; // for tools/test*.mjs
 

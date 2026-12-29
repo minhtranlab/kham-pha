@@ -32,6 +32,23 @@
   Changes: resized, WebP, clouds turned into a see-through layer, Saturn's rings brightened, the Great Red Spot coloured more strongly.
   `objects/solar/thumb.png` is a render of this model.
 
+## Sounds (`sounds/`)
+Real recordings, cut short, made mono, levels evened out (MP3). From freesound.org unless noted.
+- `horn.mp3`: “Car Horn Mercury Marquis.mp3” by DigPro120 – https://freesound.org/people/DigPro120/sounds/558842/ – CC0.
+- `engine.mp3`: “startCarMoskwich412.wav” by **Zabuhailo** – https://freesound.org/people/Zabuhailo/sounds/173062/ – **CC BY 4.0** (https://creativecommons.org/licenses/by/4.0/). Cut to the first 3.2 s.
+- `door.mp3`: “Car_Door_Close_01.wav” by BenDrain – https://freesound.org/people/BenDrain/sounds/488053/ – CC0.
+- `wiper.mp3`: “12_windshield wipers.wav” by 16GPanskasSoun_D – https://freesound.org/people/16GPanskasSoun_D/sounds/498216/ – CC0.
+- `tick.mp3`: “Hazard Lights - 2012 Toyota Tacoma.wav” by alaskajf – https://freesound.org/people/alaskajf/sounds/490543/ – CC0.
+- `roar.mp3`: “Dromedaries mooing” by schots – https://freesound.org/people/schots/sounds/693564/ – CC0. Lowered by 4 semitones.
+- `step.mp3`: “Giant step” by DasWaff – https://freesound.org/people/DasWaff/sounds/721601/ – CC0.
+- `swish.mp3`: “swish twig.wav” by blukotek – https://freesound.org/people/blukotek/sounds/254866/ – CC0.
+- `rotor.mp3`: “Dji Mavic Mini 2 take-off UP-DOWN XY mic placement Zoom H5.wav” by Sadiquecat – https://freesound.org/people/Sadiquecat/sounds/683300/ – CC0.
+- `gravel.mp3`: Perseverance's wheels driving on Mars (sol 16), recorded by the rover's own microphone – **NASA/JPL-Caltech** –
+  https://science.nasa.gov/resource/sounds-of-perseverance-mars-rover-driving-sol-16-90-second-highlights/ – NASA material, not copyrighted in the US.
+- `servo.mp3`: “Servo motor working” by D31V228 – https://freesound.org/people/D31V228/sounds/723999/ – CC0.
+- `correct.mp3`: “Sansula 04 F' [RAW]” by cabled_mess – https://freesound.org/people/cabled_mess/sounds/380739/ – CC0.
+- `celebrate.mp3`: “sansula A minor” by iluppai – https://freesound.org/people/iluppai/sounds/148848/ – CC0.
+
 ## Code and fonts
 - **three.js** r169 (`vendor/three/`), MIT licence – see `vendor/three/LICENSE`.
 - **Nunito** 900 (`vendor/fonts/`, via @fontsource/nunito 5.3.1), SIL Open Font License 1.1 – see `vendor/fonts/OFL.txt`.

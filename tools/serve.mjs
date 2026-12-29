@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json',
-  '.webmanifest': 'application/manifest+json', '.css': 'text/css', '.png': 'image/png', '.glb': 'model/gltf-binary', '.woff2': 'font/woff2', '.md': 'text/plain; charset=utf-8' };
+  '.webmanifest': 'application/manifest+json', '.css': 'text/css', '.png': 'image/png', '.glb': 'model/gltf-binary', '.woff2': 'font/woff2', '.mp3': 'audio/mpeg', '.md': 'text/plain; charset=utf-8' };
 // srv.hits: Map(path → number of requests), so tests can see how often a file was downloaded.
 export function serve(port = 8765) {
   const hits = new Map();

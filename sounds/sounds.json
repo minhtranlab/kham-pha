@@ -1,0 +1,15 @@
+{
+  "horn": {"file": "horn.mp3"},
+  "engine": {"file": "engine.mp3"},
+  "door": {"file": "door.mp3"},
+  "wiper": {"file": "wiper.mp3", "gain": 0.8},
+  "tick": {"file": "tick.mp3"},
+  "roar": {"file": "roar.mp3"},
+  "step": {"file": "step.mp3"},
+  "swish": {"file": "swish.mp3", "gain": 0.8},
+  "rotor": {"file": "rotor.mp3", "gain": 0.8},
+  "gravel": {"file": "gravel.mp3"},
+  "servo": {"file": "servo.mp3", "gain": 0.75},
+  "correct": {"file": "correct.mp3"},
+  "celebrate": {"file": "celebrate.mp3"}
+}

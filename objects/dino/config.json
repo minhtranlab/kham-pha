@@ -2,7 +2,7 @@
   "id": "dino",
   "name": {"vi": "Khủng long", "en": "Dinosaur"},
   "model": "model.glb",
-  "credit": "Khủng long: “Triceratops Horridus” của IagoMendez (sketchfab.com/IagoMendez), giấy phép CC BY 4.0, đã nén, chia vùng và làm lại mắt. Bộ xương: “Animated triceratops skeleton” của Zacxophone, CC0.",
+  "credit": "Khủng long: “Triceratops Horridus” của IagoMendez (sketchfab.com/IagoMendez), giấy phép CC BY 4.0, đã nén, chia vùng và làm lại mắt. Bộ xương: “Animated triceratops skeleton” của Zacxophone, CC0. Âm thanh (freesound.org, CC0): tiếng lạc đà của schots hạ giọng làm tiếng gầm, bước chân của DasWaff, tiếng vụt cành cây của blukotek.",
   "parts": [
     {"id": "horns", "vi": "Sừng", "en": "Horns", "match": ["^horns_"],
      "action": {"type": "open", "nodes": "^b_neck$", "pivot": "node", "axis": "x", "angle": 13, "up": 0.6, "hold": 0.5, "down": 0.9, "sub": [
@@ -15,21 +15,21 @@
     {"id": "beak", "vi": "Mỏ", "en": "Beak", "match": ["^beak$"],
      "action": {"type": "turn", "nodes": "^b_jaw$", "pivot": "node", "axis": "x", "angle": 14, "times": 2, "duration": 3}},
     {"id": "frill", "vi": "Tấm khiên cổ", "en": "Frill", "match": ["^frill$"]},
-    {"id": "head", "vi": "Đầu", "en": "Head", "match": ["^head$"],
+    {"id": "head", "vi": "Đầu", "en": "Head", "sound": "roar", "match": ["^head$"],
      "action": {"type": "swing", "nodes": "^b_(neck|head)$", "pivot": "node", "axis": "x", "angle": 10, "times": 2, "duration": 2.8}},
     {"id": "neck", "vi": "Cổ", "en": "Neck", "match": ["^neck$"]},
     {"id": "back", "vi": "Lưng", "en": "Back", "match": ["^back$"]},
     {"id": "belly", "vi": "Bụng", "en": "Belly", "match": ["^belly$"],
      "action": {"type": "morph", "target": "breath", "times": 2, "duration": 4.4}},
-    {"id": "frontleg", "vi": "Chân trước", "en": "Front leg", "match": ["^frontleg_"], "unit": "^frontleg_([LR])",
+    {"id": "frontleg", "vi": "Chân trước", "en": "Front leg", "sound": {"name": "step", "at": 1.55}, "match": ["^frontleg_"], "unit": "^frontleg_([LR])",
      "action": {"type": "open", "nodes": "^b_fore1_$1$", "pivot": "node", "axis": "x", "angle": -22, "up": 0.7, "hold": 0.3, "down": 0.7, "sub": [
        {"nodes": "^b_fore2_$1$", "type": "open", "pivot": "node", "axis": "x", "angle": 58, "up": 0.7, "hold": 0.3, "down": 0.7}]},
      "children": [{"id": "toes", "vi": "Ngón chân", "en": "Toes", "match": ["_toes$"]}]},
-    {"id": "backleg", "vi": "Chân sau", "en": "Back leg", "match": ["^backleg_"], "unit": "^backleg_([LR])",
+    {"id": "backleg", "vi": "Chân sau", "en": "Back leg", "sound": {"name": "step", "at": 1.55}, "match": ["^backleg_"], "unit": "^backleg_([LR])",
      "action": {"type": "open", "nodes": "^b_hind1_$1$", "pivot": "node", "axis": "x", "angle": -24, "up": 0.7, "hold": 0.3, "down": 0.7, "sub": [
        {"nodes": "^b_hind2_$1$", "type": "open", "pivot": "node", "axis": "x", "angle": 48, "up": 0.7, "hold": 0.3, "down": 0.7}]},
      "children": [{"id": "toes", "vi": "Ngón chân", "en": "Toes", "match": ["_toes$"]}]},
-    {"id": "tail", "vi": "Đuôi", "en": "Tail", "match": ["^tail$"],
+    {"id": "tail", "vi": "Đuôi", "en": "Tail", "sound": {"name": "swish", "at": [0.35, 2.35]}, "match": ["^tail$"],
      "action": {"type": "turn", "nodes": "^b_tail[2-9]$", "pivot": "node", "axis": "y", "angle": 7, "times": 2, "duration": 4}},
     {"id": "skin", "vi": "Da", "en": "Skin", "match": ["^skin$"], "glow": "^(?!eye_[LR]$)"}
   ],
@@ -45,7 +45,7 @@
       {"id": "beak", "vi": "Mỏ", "en": "Beak", "match": ["^beak_"],
        "action": {"type": "swing", "nodes": "^headbot_010$", "pivot": "node", "axis": "x", "angle": -16, "times": 3, "duration": 2.4}},
       {"id": "frill", "vi": "Tấm khiên cổ", "en": "Frill", "match": ["^frill$"]},
-      {"id": "skull", "vi": "Hộp sọ", "en": "Skull", "match": ["^skull"],
+      {"id": "skull", "vi": "Hộp sọ", "en": "Skull", "sound": {"name": "roar", "at": 0.3}, "match": ["^skull"],
        "action": {"type": "clip", "clips": "^Roar$", "back": false, "speed": 1.1},
        "children": [{"id": "socket", "vi": "Hốc mắt", "en": "Eye socket", "match": ["^skull_socket$"]}]},
       {"id": "ribs", "vi": "Xương sườn", "en": "Ribs", "match": ["^ribs$"]},

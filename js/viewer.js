@@ -324,7 +324,7 @@ function makeHalo({ color, size = 2, inner = 0.4, opacity = 0.8 }, radius) {
 }
 
 // --- viewer ---------------------------------------------------------------
-export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } = {}) {
+export function createViewer(wrap, { onPick = () => {}, onProgress = () => {}, onSound = () => {} } = {}) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -837,13 +837,14 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
         const kobjs = cur.markers.get(kid) || objs.filter(m => m.userData.info.kid === kid);
         select({ unit: hit.unit, item: kid, objs: kobjs, kid: true });
         onPick(kid);
+        if (kid.sound) onSound(kid.sound); // a sub-piece with its own sound (the horn on a steering wheel)
         if (cur.cfg.glide !== false) frameItem(kid, live(kobjs, cur.data.get(hit.unit)?.kidBox.get(kid) || boxOfObjs(kobjs)), true);
         return;
       }
       // the unit itself again: name again; the movement restarts only once the last one has ended
       select({ unit: hit.unit, item: hit.part, objs });
       onPick(hit.part);
-      if (!cur.player.busy(hit.unit)) cur.player.play(hit.unit, clock.t);
+      act(hit);
       return;
     }
     select({ unit: hit.unit, item: hit.part, objs });
@@ -852,7 +853,15 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {} } 
       if (cur.orbits.length) follow = { node: objs[0], p: objs[0].getWorldPosition(new THREE.Vector3()) };
       frameItem(hit.part, live(objs, cur.data.get(hit.unit)?.box || boxOfObjs(objs)));
     }
-    if (!cur.player.busy(hit.unit)) cur.player.play(hit.unit, clock.t);
+    act(hit);
+  }
+
+  // The part's movement and its "sound" (config) start together – only when the last movement has ended,
+  // so a fast second tap never stacks either of them.
+  function act(hit) {
+    if (cur.player.busy(hit.unit)) return;
+    cur.player.play(hit.unit, clock.t);
+    if (hit.part.sound) onSound(hit.part.sound);
   }
 
   let down = null;
