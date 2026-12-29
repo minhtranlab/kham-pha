@@ -50,6 +50,7 @@
        {"id": "cams", "vi": "Camera", "en": "Camera", "say": {"vi": "ca mê ra"}, "match": ["^cams$"]}
      ]}
   ],
+  "game": {"cheer": ["helicopter", "wheel", "head", "smallantenna"]},
   "pose": [{"clips": "^(CylinderAction|bottomAction|topAction|Cylinder\\.002Action|probeMastAction)$", "at": 3}],
   "resize": [{"node": "^Ingenuity$", "scale": 2, "shift": [0.5, 0, 0]}],
   "view": {"dir": [1, 0.5, 1.2], "distance": 0.85, "targetY": 0.4}

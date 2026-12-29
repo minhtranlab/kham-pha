@@ -21,6 +21,7 @@ const GHOST_OPACITY = 0.1;   // x-ray shell: one light, even see-through materia
 const GLASS_OPACITY = 0.35;  // transmission is too heavy for iPad: plain see-through glass instead
 const HL_OPACITY = 1.15;     // amber overlay (× glow level): shows on any material, glass and metal included
 const FADE_MS = 800;         // eye button on an object with an inside model: the outside fades away / back
+const HINT_S = 1.4;          // game hint: two soft blinks
 const DEFAULT_VIEW = { dir: [1, 0.42, 1.15], distance: 0.8, targetY: 0.42 };
 
 const regexes = list => (list || []).map(s => new RegExp(s));
@@ -815,10 +816,61 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {}, o
   }
 
   let lastTap = null, flashHold = null; // for tests
+  let tapHook = null, hintSt = null, burstSt = null, lastHint = null; // game (#12): tap hook, soft hint blink, celebration burst
+  const unitsOf = id => [...cur.units.keys()].filter(k => k === id || k.startsWith(id + ':'));
+  const partOf = id => cur.C.parts.find(p => p.id === id);
+  // Celebration: warm motes burst out around what the camera looks at, drift up and fade (no confetti).
+  const BURST_N = 110, BURST_S = 2.6;
+  let motes = null;
+  function moteSprite() {
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const g = c.getContext('2d'), r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.35, 'rgba(255,255,255,.85)'); r.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = r; g.fillRect(0, 0, 64, 64);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+  }
+  function startBurst() {
+    if (!motes) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(BURST_N * 3), 3));
+      const col = new Float32Array(BURST_N * 3), tones = [0xFFC94D, 0xFFB400, 0xFFD98A, 0xF59B42, 0xE8892B];
+      for (let i = 0; i < BURST_N; i++) new THREE.Color(tones[i % tones.length]).toArray(col, i * 3);
+      geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      motes = new THREE.Points(geo, new THREE.PointsMaterial({ map: moteSprite(), vertexColors: true, transparent: true, depthWrite: false, sizeAttenuation: true, toneMapped: false }));
+      motes.frustumCulled = false;
+      motes.renderOrder = 20;
+    }
+    const d = cam.position.distanceTo(ctr.target), R = d * 0.32, c = ctr.target.clone();
+    const seeds = [];
+    for (let i = 0; i < BURST_N; i++) {
+      const dir = new THREE.Vector3().randomDirection();
+      seeds.push({ p: c.clone().addScaledVector(dir, R * (0.15 + 0.25 * Math.random())), v: dir.multiplyScalar(R * (0.5 + 0.7 * Math.random())), w: Math.random() * 6.28, delay: Math.random() * 0.35 });
+    }
+    motes.material.size = d * 0.04;
+    scene.add(motes);
+    burstSt = { t0: clock.t, seeds, R }; // movement clock: tests can slow it down for pictures
+  }
+  function stepBurst(now) {
+    if (!burstSt) return;
+    const t = (clock.t - burstSt.t0) / 1000, pos = motes.geometry.attributes.position;
+    if (t > BURST_S + 0.4) { scene.remove(motes); burstSt = null; return; }
+    burstSt.seeds.forEach((s, i) => {
+      const u = Math.max(0, t - s.delay), slow = 1 - Math.exp(-2.2 * u); // out fast, then floats up and sways
+      pos.setXYZ(i, s.p.x + s.v.x * slow / 2.2 + Math.sin(s.w + u * 2.4) * burstSt.R * 0.04,
+        s.p.y + s.v.y * slow / 2.2 + u * u * burstSt.R * 0.12, s.p.z + s.v.z * slow / 2.2);
+    });
+    pos.needsUpdate = true;
+    motes.material.opacity = Math.min(1, t / 0.15) * (1 - THREE.MathUtils.smoothstep(t, BURST_S * 0.45, BURST_S));
+  }
   function pick(x, y) {
     if (!cur) return;
     const hit = hitNear(x, y);
     lastTap = { x, y, unit: hit?.unit ?? null };
+    if (tapHook) { // a game decides first: 'skip' = the tap does nothing here, 'first' = a fresh first tap
+      const r = tapHook(hit ? { unit: hit.unit, part: hit.part } : null);
+      if (r === 'skip' || !hit) return;
+      if (r === 'first') select(null);
+    }
     if (!hit) { select(null); onPick(null); return; } // empty space: deselect only, the view stays
     if (brush) { // paint mode: the tap paints (or resets) the part and says its name – no movement, camera or amber
       const kid = sel && sel.unit === hit.unit ? hit.part.kids.find(k => inRegions(k.regions, hit.local)) || hit.kid : null;
@@ -897,6 +949,14 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {}, o
       }
       if (main.alt) (cur === main ? main.alt : main).player.tick(clock.t); // the hidden side ends its movement
       const lights = cur.player.tick(clock.t);
+      if (hintSt) { // game hint: the right part blinks softly twice (amber; white where the object has no amber)
+        const t = (now - hintSt.t0) / 1000;
+        if (t >= HINT_S) hintSt = null;
+        else {
+          const level = 0.75 * (0.5 - 0.5 * Math.cos(2 * Math.PI * t / (HINT_S / 2)));
+          for (const m of hintSt.objs) if (!(lights.get(m)?.level > level)) lights.set(m, { level, color: hintSt.color, glow: true });
+        }
+      }
       cur.lights = lights;
       const k = sel?.glow ? glowLevel(flashHold ?? (now - sel.t0) / 1000) : 0;
       const glowing = new Set(k > 0 ? sel.objs : []); // after the flash: back to normal, still selected
@@ -911,6 +971,7 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {}, o
       cur.shadow.material.opacity = THREE.MathUtils.clamp(h, 0, 1);
       cur.shadow.visible = h > 0 && cur.cfg.shadow !== false;
     }
+    stepBurst(now);
     if (stars) stars.position.copy(cam.position);
     for (const s of cur?.haloes || []) { // inside the glare there is no haze over everything
       const { opacity, r } = s.userData.halo;
@@ -1009,6 +1070,43 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {}, o
     // for pictures: unit `key` frozen `t` seconds into its movement (null: everything back at rest) · swap frozen half-way
     freeze(key, t = 0) { cur.player.stopAll(); clock.speed = key ? 0 : 1; if (key) { cur.player.play(key, clock.t); clock.t += t * 1000; } },
     flashAt(t = null) { flashHold = t; }, // tests: the amber flash held at t seconds (null = live)
+    // --- game (#12) ---
+    setTapHook(fn) { tapHook = fn || null; },
+    // parts the child can tap in the current view: one grid of taps over the screen (16 × 11, the middle 90 %), and
+    // a part counts when at least `min` of them hit it – on screen, big enough, nothing in front (with x-ray on: what
+    // lies inside). "game": false (config) leaves a part out; sub-pieces never. ~176 rays, once per question.
+    gameParts(min = 2) {
+      if (!cur) return [];
+      const r = el.getBoundingClientRect(), hits = new Map();
+      for (let j = 0; j < 11; j++) for (let i = 0; i < 16; i++) {
+        const h = hitAt(r.left + r.width * (0.05 + 0.9 * (i + 0.5) / 16), r.top + r.height * (0.05 + 0.9 * (j + 0.5) / 11));
+        if (h && h.part.game !== false) hits.set(h.part.id, (hits.get(h.part.id) || 0) + 1);
+      }
+      return cur.C.parts.filter(p => (hits.get(p.id) || 0) >= min).map(p => p.id);
+    },
+    part(id) { return cur ? partOf(id) || null : null; },
+    deselect() { select(null); },
+    hint(id) {
+      if (!cur) return;
+      lastHint = id;
+      hintSt = { t0: performance.now(), objs: unitsOf(id).flatMap(k => cur.units.get(k)), color: new THREE.Color(cur.cfg.flash === false ? 0xffffff : AMBER) };
+    },
+    hinting() { return !!hintSt; },
+    lastHint() { return lastHint; }, // tests: the part that blinked last as a hint
+    // show part `id` as if it had been tapped (amber flash + name), without its movement or sound
+    reveal(id) {
+      const p = cur && partOf(id), keys = p ? unitsOf(id) : [];
+      if (!keys.length) return;
+      select({ unit: keys[0], item: p, objs: keys.flatMap(k => cur.data.get(k)?.glow || cur.units.get(k)) });
+      onPick(p);
+    },
+    // a joyful moment: these parts all do their movement at once (every piece of each), and the motes burst
+    cheer(ids = []) {
+      if (!cur) return;
+      for (const id of ids) for (const k of unitsOf(id)) if (!cur.player.busy(k)) cur.player.play(k, clock.t);
+      startBurst();
+    },
+    bursting() { return burstSt ? +motes.material.opacity.toFixed(2) : 0; },
     fadeAt(k) { fade = null; setFade(main, k); },
     camera() { return [...cam.position.toArray(), ...ctr.target.toArray()].map(v => +v.toFixed(6)); },
     // angle (degrees) of each node of unit `key` from its rest pose (0 = exactly at rest)

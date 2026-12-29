@@ -5,7 +5,7 @@
 // offline after the first open on wifi. A model already being downloaded is never fetched a second time.
 // FILES, MODELS and VERSION are rewritten by `node tools/update-sw.mjs` (VERSION = hash of all
 // files): any change gives a new shell cache; a model is fetched again only if its own hash changed.
-const VERSION = '0785774efd';
+const VERSION = '232be1be91';
 const FILES = [
   './',
   'icons/icon-180.png',
@@ -16,6 +16,7 @@ const FILES = [
   'index.html',
   'js/actions.js',
   'js/app.js',
+  'js/game.js',
   'js/sound.js',
   'js/speech.js',
   'js/viewer.js',

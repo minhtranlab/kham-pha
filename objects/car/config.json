@@ -55,6 +55,7 @@
     {"id": "body", "vi": "Thân xe", "en": "Car body", "match": ["^BodyPanelsColor2$", "^BodyPillars$", "^BodyRearPanelsColor1", "^BodyTaillightsPanels$"]}
   ],
   "ignore": ["^Interior", "^Axles"],
+  "game": {"cheer": ["headlight", "turnsignal", "wiper", "wheel"]},
   "xray": {
     "ghost": ["body", "door", "windshield", "wiper", "rearwindow", "roof", "hood", "grille", "headlight", "taillight", "turnsignal", "mirror", "plate", "underbody"],
     "nodes": ["^InteriorDashMid$", "^InteriorCage$", "^InteriorPillar$", "^InteriorMid$", "^InteriorFloor$", "^InteriorRear", "^Axles$"]

@@ -142,6 +142,30 @@ if (!ONLY || ONLY === 'solar') { // solar system: silent
   check(`solar system: ${n} bodies tapped → no sound`, n >= 2 && log.length === 0, log.map(s => s.name).join(',') || 'none');
   await context.close();
 }
+if (!ONLY || ONLY === 'offline') { // offline after the first open: every sound comes from the cache
+  const context = await browser.newContext({ viewport: { width: 1180, height: 820 } });
+  const page = await context.newPage();
+  page.on('console', m => { if (m.type() === 'error') results.errors.push(m.text()); });
+  await page.goto(BASE + '#car');
+  await page.waitForSelector('body[data-ready="car"]', { timeout: 120000 });
+  await page.waitForFunction(() => navigator.serviceWorker?.controller, null, { timeout: 60000 });
+  await sleep(4000);
+  await context.setOffline(true);
+  await page.reload();
+  await page.waitForSelector('body[data-ready="car"]', { timeout: 120000 });
+  const got = await page.evaluate(async () => {
+    const m = await fetch('sounds/sounds.json').then(r => r.json()), c = new AudioContext();
+    let ok = 0;
+    for (const v of Object.values(m)) { try { await c.decodeAudioData(await fetch('sounds/' + v.file).then(r => r.arrayBuffer())); ok++; } catch (e) { /* missing */ } }
+    return [ok, Object.keys(m).length];
+  });
+  await sounds(page);
+  const p = await point(page, 'wiper');
+  await page.mouse.click(p.x, p.y); await sleep(1200);
+  const log = await sounds(page);
+  check(`offline: ${got[0]}/${got[1]} sounds from the cache, a tap still plays its sound`, got[0] === got[1] && log.includes ? log.some(x => x.name === 'wiper') : false, log.map(x => x.name).join(','));
+  await context.close();
+}
 check('0 console errors', results.errors.length === 0, results.errors.slice(0, 3).join(' | '));
 await browser.close();
 writeFileSync(join(OUT, 'results.json'), JSON.stringify(results, null, 1));

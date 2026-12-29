@@ -1,6 +1,7 @@
 // js/app.js – navigation (#home, #<object id>), flags + remembered language, buttons, name pill.
 import { createViewer } from './viewer.js';
 import { initSpeech, say } from './speech.js';
+import { createGame } from './game.js';
 import { initSound, play as playSound, preload as preloadSounds, soundsOf, cancel as cancelSounds, log as soundLog } from './sound.js';
 
 // Objects on the home screen, in order. A new object = folder objects/<id>/ + its id here
@@ -13,7 +14,7 @@ const LABEL_MS = 4500;
 const $ = id => document.getElementById(id);
 const configs = new Map();
 let lang = readLang();
-let viewer = null, current = null, shown = null, hideTimer = 0, xray = false, painting = false;
+let viewer = null, current = null, shown = null, hideTimer = 0, xray = false, painting = false, game = null;
 // Paint mode (#10): kid-friendly colours (not neon), then "back to original" (long press: the whole object).
 const PAINTS = ['#D9463B', '#EF8B2C', '#F2C531', '#4CAF6A', '#3B7DD8', '#8A5CC7', '#EE8FB5', '#F4F2EE', '#26272B'];
 const LONG_MS = 700;
@@ -56,7 +57,8 @@ function setLang(l) {
   for (const b of document.querySelectorAll('.tile')) {
     getConfig(b.dataset.id).then(c => b.setAttribute('aria-label', c.name?.[lang] || b.dataset.id), () => {});
   }
-  if (shown) show(shown); // a part is selected: show + say it again in the new language
+  if (game) game.relabel(); // a question waits: asked again in the new language
+  else if (shown) show(shown); // a part is selected: show + say it again in the new language
 }
 
 function getConfig(id) {
@@ -84,12 +86,40 @@ function show(item) {
   hideTimer = setTimeout(() => lb.classList.remove('show'), LABEL_MS);
 }
 
+// Game question: the name with a question-mark icon, spoken as a question; stays until answered.
+const ASK_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8.6 8.7a3.5 3.5 0 1 1 5.1 3.1c-1 .6-1.7 1.4-1.7 2.6v.4"/><circle cx="12" cy="18.6" r=".6" fill="currentColor"/></svg>';
+function ask(q) {
+  shown = null;
+  clearTimeout(hideTimer);
+  const lb = $('label'), icon = document.createElement('i');
+  icon.className = 'ask';
+  icon.innerHTML = ASK_ICON;
+  lb.replaceChildren(icon, document.createTextNode(q.text));
+  lb.classList.add('show');
+  say(q.say, lang);
+}
+
+function setGame(on) {
+  if (!on === !game) return;
+  $('game').setAttribute('aria-pressed', String(on));
+  if (on) {
+    setPainting(false);
+    preloadSounds(['correct', 'celebrate']);
+    const cfg = configs.get(current);
+    cfg?.then(c => {
+      if (current == null || game) return;
+      game = createGame({ viewer, cfg: c, lang: () => lang, ask, show, playSound, onEnd: () => { game = null; $('game').setAttribute('aria-pressed', 'false'); } });
+    });
+  } else game.stop();
+}
+
 function toggleXray(on) {
   xray = on;
   $('xray').setAttribute('aria-pressed', String(on));
 }
 
 function setPainting(on) {
+  if (on) setGame(false);
   painting = on;
   $('paint').setAttribute('aria-pressed', String(on));
   $('swatches').hidden = !on;
@@ -139,6 +169,7 @@ function setProgress(f) {
 }
 
 function showHome() {
+  setGame(false);
   current = null;
   cancelSounds();
   setPainting(false);
@@ -150,6 +181,7 @@ function showHome() {
 }
 
 async function openObject(id) {
+  setGame(false);
   current = id;
   show(null);
   $('credit').classList.remove('show');
@@ -215,13 +247,15 @@ $('fen').addEventListener('click', () => setLang('en'));
 $('back').addEventListener('click', () => { location.hash = '#home'; });
 $('fit').addEventListener('click', () => viewer?.fitAll());
 $('xray').addEventListener('click', () => {
+  setGame(false); // what can be asked changes with the inside: the round ends
   toggleXray(!xray);
   viewer?.setXray(xray);
 });
 $('paint').addEventListener('click', () => setPainting(!painting));
+$('game').addEventListener('click', () => { if (document.body.dataset.ready) setGame(!game); });
 $('info').addEventListener('click', () => $('credit').classList.toggle('show'));
 addEventListener('hashchange', route);
 route();
 
-window.KhamPha = { get viewer() { return viewer; }, sounds: soundLog }; // for tools/test*.mjs
+window.KhamPha = { get viewer() { return viewer; }, get game() { return game; }, sounds: soundLog }; // for tools/test*.mjs
 

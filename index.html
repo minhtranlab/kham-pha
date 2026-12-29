@@ -48,7 +48,7 @@ button:focus-visible{outline:3px solid var(--hi);outline-offset:3px}
 .flags svg{width:100%;height:100%;display:block}
 .tools{position:absolute;display:flex;gap:12px}
 .tools .btn{position:static}
-#xray[aria-pressed=true],#paint[aria-pressed=true]{background:var(--hi);color:#1d1f22}
+#xray[aria-pressed=true],#paint[aria-pressed=true],#game[aria-pressed=true]{background:var(--hi);color:#1d1f22}
 /* paint mode (#10): a column of big round colours on the left, no text */
 .swatches{position:absolute;left:max(16px,env(safe-area-inset-left));top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:clamp(6px,1.2vh,12px);padding:10px;border-radius:40px;background:var(--btn);box-shadow:var(--sh)}
 .swatches button{width:clamp(40px,6vh,54px);height:clamp(40px,6vh,54px);border-radius:50%;background:var(--c);box-shadow:inset 0 0 0 2px rgba(0,0,0,.12);transition:transform .15s,box-shadow .15s;display:grid;place-items:center}
@@ -57,11 +57,13 @@ button:focus-visible{outline:3px solid var(--hi);outline-offset:3px}
 .swatches .reset svg{width:62%;height:62%}
 .swatches .reset.done svg{animation:spin .6s ease-out}
 @keyframes spin{to{transform:rotate(-360deg)}}
+@media (orientation:portrait){.swatches{gap:6px;padding:8px;border-radius:32px}.swatches button{width:40px;height:40px}} /* iPad upright: a slimmer column, the object stays free */
 #info{width:44px;height:44px;opacity:.55}
 #info svg{width:22px;height:22px}
 .credit{position:absolute;left:max(16px,env(safe-area-inset-left));bottom:calc(max(18px,env(safe-area-inset-bottom)) + 56px);max-width:min(380px,80vw);padding:12px 14px;border-radius:12px;background:var(--btn);box-shadow:var(--sh);font:600 13px/1.4 system-ui,sans-serif;display:none}
 .credit.show{display:block}
 .label{position:absolute;left:50%;bottom:calc(max(18px,env(safe-area-inset-bottom)) + 80px);transform:translate(-50%,20px) scale(.9);opacity:0;padding:14px 32px;border-radius:44px;background:var(--btn);box-shadow:0 6px 24px rgba(0,0,0,.2);font-weight:900;font-size:clamp(32px,6vw,52px);line-height:1.15;white-space:nowrap;pointer-events:none;transition:.25s}
+.label .ask{display:inline-grid;place-items:center;width:1.05em;height:1.05em;margin:0 .3em 0 -.15em;border-radius:50%;background:var(--hi);color:#1d1f22;vertical-align:-.12em}.label .ask svg{width:72%;height:72%}
 .label.show{opacity:1;transform:translate(-50%,0) scale(1)}
 .load{position:absolute;left:50%;top:50%;width:min(260px,60vw);height:10px;transform:translate(-50%,-50%);border-radius:5px;background:rgba(127,127,127,.25);overflow:hidden}
 .load i{display:block;height:100%;width:0;background:var(--hi);border-radius:5px;transition:width .2s}
@@ -91,6 +93,7 @@ button:focus-visible{outline:3px solid var(--hi);outline-offset:3px}
   <div class="swatches" id="swatches" hidden></div>
 
   <div class="tools bottom right">
+    <button class="btn" id="game" aria-pressed="false" aria-label="Trò chơi: … ở đâu?"><svg viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="13" cy="13" r="8.5"/><path d="m19.3 19.3 6.2 6.2"/><path d="M10.4 10.9a2.7 2.7 0 1 1 3.9 2.4c-.8.4-1.3 1-1.3 1.9"/><circle cx="13" cy="17.6" r=".5" fill="currentColor"/></svg></button>
     <button class="btn" id="paint" aria-pressed="false" aria-label="Tô màu"><svg viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linejoin="round"><path d="M15 3.5C8.4 3.5 3.5 8.3 3.5 14.4c0 6.2 5 11.6 10.9 11.6 1.9 0 2.6-1.1 2.6-2.3 0-1.6-1.3-2.2-1.3-3.7 0-1.4 1.1-2.4 2.6-2.4h3.1c3.1 0 5.1-2.3 5.1-5.3C26.5 7.9 21.4 3.5 15 3.5Z"/><circle cx="9.3" cy="13" r="1.9" fill="#E5533D" stroke="none"/><circle cx="12.6" cy="8.4" r="1.9" fill="#F2C531" stroke="none"/><circle cx="18.2" cy="8.2" r="1.9" fill="#4CAF6A" stroke="none"/><circle cx="21.9" cy="12.4" r="1.9" fill="#3B7DD8" stroke="none"/></svg></button>
     <button class="btn" id="xray" aria-pressed="false" aria-label="Nhìn xuyên thấu"><svg viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M2 15s5-8 13-8 13 8 13 8-5 8-13 8S2 15 2 15Z"/><circle cx="15" cy="15" r="4.5"/><path d="M4 4 7 7M26 4l-3 3M4 26l3-3M26 26l-3-3"/></svg></button>
     <button class="btn" id="fit" aria-label="Xem cả mô hình"><svg viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11V4h7M26 11V4h-7M4 19v7h7M26 19v7h-7"/></svg></button>

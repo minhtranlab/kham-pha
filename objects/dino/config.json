@@ -31,8 +31,9 @@
      "children": [{"id": "toes", "vi": "Ngón chân", "en": "Toes", "match": ["_toes$"]}]},
     {"id": "tail", "vi": "Đuôi", "en": "Tail", "sound": {"name": "swish", "at": [0.35, 2.35]}, "match": ["^tail$"],
      "action": {"type": "turn", "nodes": "^b_tail[2-9]$", "pivot": "node", "axis": "y", "angle": 7, "times": 2, "duration": 4}},
-    {"id": "skin", "vi": "Da", "en": "Skin", "match": ["^skin$"], "glow": "^(?!eye_[LR]$)"}
+    {"id": "skin", "vi": "Da", "en": "Skin", "match": ["^skin$"], "game": false, "glow": "^(?!eye_[LR]$)"}
   ],
+  "game": {"cheer": ["tail", "head", "beak"]},
   "xray": {"variant": {
     "model": "skeleton.glb",
     "tapPad": 16,
