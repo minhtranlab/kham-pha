@@ -27,6 +27,11 @@
 //                                       (blend:0.4 s), so it always ends exactly at rest
 //   morph {target:"<morph target name>", amount:1, times:2, duration:3.6}  a shape of the model swells in and out
 //                                       (breathing), on every mesh of the object that has that target
+//   move  {offset:[x,y,z], axis, angle:0, up:1.2, hold:1, down:1.4, mirror:false}  goes away by `offset` (model
+//                                       units) while turning `angle` about its own centre, waits, comes back
+//                                       (a booster falling away); mirror:true – a unit left of the centre goes the
+//                                       mirrored way (x of the offset and the angle flipped)
+//   flame {duration:3, nodes}           the `nodes` (flames, scale ≈ 0 at rest) grow, flicker and die down
 //   group {}                            nothing itself: only its "sub" movements play
 //   (a part's "dim": 0…1 makes its lights look off at rest, so switching on is clearly visible)
 //   glow (or none): amber glow only.
@@ -155,6 +160,7 @@ export function rigFor(action, unit, obj) {
     const list = (obj.meshes || []).filter(m => m.morphTargetDictionary?.[action.target] != null).map(m => ({ m, i: m.morphTargetDictionary[action.target] }));
     return { nodes: [], morphs: list };
   }
+  if (action.type === 'flame') return { nodes: unit.nodes, pivots: new Map() };
   const ref = action.ref ? obj.find(new RegExp(action.ref)) : unit.meshes;
   const box = new THREE.Box3();
   if (action.ref) ref.forEach(m => box.expandByObject(m)); else box.copy(unit.box);
@@ -189,6 +195,7 @@ export function rigFor(action, unit, obj) {
     const gain = want ? c1.clone().sub(c0).dot(want) : (flat(c1) - flat(c0)) * (action.dir === 'in' ? -1 : 1);
     if (gain < 0) sign = -1;
   }
+  if (action.mirror && unit.center.x < obj.center.x) sign = -1; // move: the left one goes the mirrored way
   // nodes moved by this action: the unit's nodes, or (skip) their children except the skipped ones
   let nodes = unit.nodes;
   const pivots = new Map(); // pivot:"node" – every node turns about its own unit node's origin
@@ -216,6 +223,7 @@ export function restOf(node) {
 
 // Unit keys that move together with unit `key` (its "with" links and, for steer, its "wheels").
 export function linkedUnits(action, key, keys) {
+  keys = [...keys]; // may be an iterator: read it once, each regex below walks the whole list
   const out = [];
   for (const re of [...(action?.with || []).map(w => w.units), action?.type === 'steer' ? action.wheels : null].filter(Boolean)) {
     const r = new RegExp(re);
@@ -273,6 +281,21 @@ export function createPlayer(units) {
       const up = a.up ?? 1.2, hold = a.hold ?? 1, down = a.down ?? 1.4, amp = a.amp ?? 0.2, axis = axisOf(a.axis);
       dur = up + hold + down;
       f = t => shift(axis.clone().multiplyScalar(amp * envelope(t, up, hold, down)));
+    } else if (type === 'move') {
+      const up = a.up ?? 1.2, hold = a.hold ?? 1, down = a.down ?? 1.4, ang = THREE.MathUtils.degToRad(a.angle ?? 0);
+      const off = v3(a.offset || [0, 0, 0]);
+      if (a.mirror) off.x *= u.rig?.sign ?? 1;
+      dur = up + hold + down;
+      f = t => { const e = envelope(t, up, hold, down); return { rot: rot(t, ang * e), ...shift(off.clone().multiplyScalar(e)) }; };
+    } else if (type === 'flame') {
+      dur = a.duration ?? 3;
+      f = t => {
+        const e = envelope(t, 0.35, Math.max(0, dur - 0.95), 0.6);
+        return { set: nodes.map((n, i) => {
+          const flick = 1 + 0.13 * Math.sin(t * 37 + i * 2.1) + 0.07 * Math.sin(t * 71 + i), w = Math.max(0.001, e * (1 + 0.06 * Math.sin(t * 53 + i * 1.3)));
+          return { n, prop: 'scale', value: [w, Math.max(0.001, e * flick), w] };
+        }) };
+      };
     } else if (type === 'clip') {
       if (!u.rig?.tracks.length) return null;
       const from = a.from ?? 0, to = a.to ?? u.rig.end, sp = a.speed ?? 1, twoWay = a.back !== false;

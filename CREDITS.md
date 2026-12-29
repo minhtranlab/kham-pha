@@ -32,6 +32,15 @@
   Changes: resized, WebP, clouds turned into a see-through layer, Saturn's rings brightened, the Great Red Spot coloured more strongly.
   `objects/solar/thumb.png` is a render of this model.
 
+- **Space Shuttle** (`objects/shuttle/model.glb`): orbiter **Discovery (OV-103)** – 3D scan by the **Smithsonian National Air and Space
+  Museum** (Smithsonian 3D, https://3d.si.edu), released as **CC0 1.0**; **External Tank** and **Solid Rocket Booster** – NASA 3D Resources
+  (https://github.com/nasa/NASA-3D-Resources, “Space Shuttle Parts”), NASA material, not copyrighted in the US.
+  Changes (`tools/build-shuttle.mjs`): the three put together as on the launch pad (real size), the scan cut into named pieces, its
+  landing gear (down in the museum) cut away and the wells closed with plain black tiles, WebP textures, meshopt. Made in code: the
+  cargo bay inside, the x-ray insides (liquid oxygen / liquid hydrogen tanks, solid fuel) and the flames.
+  Discovery's paint (US flag, “Discovery”, NASA insignia) is the real orbiter's, kept as scanned; no logo was added.
+  Neither NASA nor the Smithsonian endorses this app. `objects/shuttle/thumb.png` is a render of this model.
+
 ## Sounds (`sounds/`)
 Real recordings, cut short, made mono, levels evened out (MP3). From freesound.org unless noted.
 - `horn.mp3`: “Car Horn Mercury Marquis.mp3” by DigPro120 – https://freesound.org/people/DigPro120/sounds/558842/ – CC0.
@@ -48,6 +57,10 @@ Real recordings, cut short, made mono, levels evened out (MP3). From freesound.o
 - `servo.mp3`: “Servo motor working” by D31V228 – https://freesound.org/people/D31V228/sounds/723999/ – CC0.
 - `correct.mp3`: “Sansula 04 F' [RAW]” by cabled_mess – https://freesound.org/people/cabled_mess/sounds/380739/ – CC0.
 - `celebrate.mp3`: “sansula A minor” by iluppai – https://freesound.org/people/iluppai/sounds/148848/ – CC0.
+- `launch.mp3`: natural sound of Discovery's launch on STS-131 (5 April 2010), from NASA's “Historical sounds” page
+  (https://www.nasa.gov/historical-sounds/, file 590189main_ringtone_131_launchNats.mp3) – NASA material, not copyrighted in the US.
+- `separate.mp3`: Space Shuttle landing gear drop, STS-132 – NASA “Historical sounds” (590327main_ringtone_landingGearDrop.mp3) –
+  NASA material, not copyrighted in the US. Used for the boosters and the tank letting go (two dull thumps and air).
 
 ## Code and fonts
 - **three.js** r169 (`vendor/three/`), MIT licence – see `vendor/three/LICENSE`.

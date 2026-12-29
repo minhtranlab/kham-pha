@@ -5,7 +5,7 @@
 // offline after the first open on wifi. A model already being downloaded is never fetched a second time.
 // FILES, MODELS and VERSION are rewritten by `node tools/update-sw.mjs` (VERSION = hash of all
 // files): any change gives a new shell cache; a model is fetched again only if its own hash changed.
-const VERSION = '8579ac2978';
+const VERSION = '143a2b24a7';
 const FILES = [
   './',
   'icons/icon-180.png',
@@ -27,6 +27,8 @@ const FILES = [
   'objects/dino/thumb.png',
   'objects/rover/config.json',
   'objects/rover/thumb.png',
+  'objects/shuttle/config.json',
+  'objects/shuttle/thumb.png',
   'objects/solar/config.json',
   'objects/solar/thumb.png',
   'sounds/celebrate.mp3',
@@ -35,8 +37,10 @@ const FILES = [
   'sounds/engine.mp3',
   'sounds/gravel.mp3',
   'sounds/horn.mp3',
+  'sounds/launch.mp3',
   'sounds/roar.mp3',
   'sounds/rotor.mp3',
+  'sounds/separate.mp3',
   'sounds/servo.mp3',
   'sounds/sounds.json',
   'sounds/step.mp3',
@@ -58,6 +62,7 @@ const MODELS = {
   'objects/dino/model.glb': '62d0a59e30',
   'objects/dino/skeleton.glb': '372c2903b5',
   'objects/rover/model.glb': '591a376df4',
+  'objects/shuttle/model.glb': '2c6f0ff265',
   'objects/solar/model.glb': '282b142ba6',
 };
 const CACHE = 'kham-pha-' + VERSION;

@@ -281,6 +281,14 @@ const MOVES = {
     { id: 'tail', type: 'turn (sway)', at: 0.6 },
   ],
   solar: [], // #9: a tap only names the body (it keeps travelling and spinning)
+  shuttle: [ // #15
+    { id: 'booster', type: 'move: boosters fall away, then the tank', at: 3.2, minMoving: 3 },
+    { id: 'tank', type: 'move: tank separates (boosters first)', at: 3.2, minMoving: 3 },
+    { id: 'engines', type: 'flame (3 main engines)', at: 1.5 },
+    { id: 'body', type: 'flame (5 engines) + the stack lifts', at: 1.8, minMoving: 2 },
+    { id: 'bay', type: 'open (both cargo bay doors)', at: 1.6, minMoving: 2 },
+    { id: 'heat', type: 'pulse (glows like re-entry)', at: 0.5, light: 'orb_heat' },
+  ],
   'dino/inside': [
     { id: 'skull', type: 'clip (roar)', at: 3.6 },
     { id: 'beak', type: 'swing (jaw)', at: 0.4 },

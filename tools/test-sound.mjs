@@ -58,8 +58,12 @@ const PLAN = [
   ['dino', false, 'backleg', null, 'step', [1.55]],
   ['dino', false, 'tail', null, 'swish', [0.35, 2.35]],
   ['dino', true, 'skull', null, 'roar', [0.3]],
+  ['shuttle', false, 'engines', null, 'launch', [0]],
+  ['shuttle', false, 'booster', null, 'separate', [0.15]],
+  ['shuttle', false, 'tank', null, 'separate', [0.15]],
+  ['shuttle', false, 'body', null, 'launch', [0]],
 ];
-const ONLY = arg('--only'); // car | rover | dino | dino+ | solar
+const ONLY = arg('--only'); // car | rover | dino | dino+ | solar | shuttle
 const groups = [...new Set(PLAN.map(p => p[0] + (p[1] ? '+' : '')))].filter(g => !ONLY || g === ONLY);
 for (const g of groups) {
   const [obj, inside] = [g.replace('+', ''), g.endsWith('+')];

@@ -11,5 +11,7 @@
   "gravel": {"file": "gravel.mp3"},
   "servo": {"file": "servo.mp3", "gain": 0.75},
   "correct": {"file": "correct.mp3"},
-  "celebrate": {"file": "celebrate.mp3"}
+  "celebrate": {"file": "celebrate.mp3"},
+  "launch": {"file": "launch.mp3"},
+  "separate": {"file": "separate.mp3"}
 }

@@ -6,7 +6,7 @@ import { initSound, play as playSound, preload as preloadSounds, soundsOf, cance
 
 // Objects on the home screen, in order. A new object = folder objects/<id>/ + its id here
 // (then run `node tools/update-sw.mjs` so it is cached for offline use).
-const OBJECTS = ['car', 'rover', 'dino', 'solar'];
+const OBJECTS = ['car', 'rover', 'dino', 'solar', 'shuttle'];
 
 const LANG_KEY = 'khampha.lang';
 const SW_WAIT_MS = 6000;
