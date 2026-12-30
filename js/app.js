@@ -2,6 +2,7 @@
 import { createViewer } from './viewer.js';
 import { initSpeech, say } from './speech.js';
 import { createGame } from './game.js';
+import { OPTIONS as FACE_OPTIONS, HAIR_COLORS, DEFAULT as FACE_DEFAULT } from './face.js';
 import { initSound, play as playSound, preload as preloadSounds, soundsOf, cancel as cancelSounds, log as soundLog } from './sound.js';
 
 // Objects on the home screen, in order. A new object = folder objects/<id>/ + its id here
@@ -112,6 +113,7 @@ function setGame(on) {
   $('game').setAttribute('aria-pressed', String(on));
   if (on) {
     setPainting(false);
+    if (facing) setFacing(false);
     preloadSounds(['correct', 'celebrate']);
     const cfg = configs.get(current);
     cfg?.then(c => {
@@ -138,8 +140,47 @@ function toggleXray(on) {
   $('xray').dataset.layer = typeof on === 'number' ? on : on ? 1 : 0;
 }
 
+// "Build a person" (#18, body): the face button opens big round pictures – a feature (hair, eyes, nose, mouth, ears),
+// then its choices (+ hair colours); a choice goes onto the head at once, flashes and says its name. Remembered.
+const FACE_KEY = 'khampha.face';
+let facing = false, faceCat = 'hair';
+function readFace() {
+  try { return { ...FACE_DEFAULT, ...JSON.parse(localStorage.getItem(FACE_KEY) || '{}') }; } catch (e) { return { ...FACE_DEFAULT }; }
+}
+function setFacing(on) {
+  if (on) { setGame(false); setPainting(false); }
+  if (on && xray) { toggleXray(layers ? 0 : false); viewer?.setXray(xray); } // the face is on the skin
+  facing = on;
+  $('face').setAttribute('aria-pressed', String(on));
+  $('facekit').hidden = !on;
+  if (on) { drawFaceKit(); viewer?.faceView(); }
+}
+function pickFace(choice, feature) {
+  const now = viewer?.setFace(choice);
+  if (!now) return;
+  try { localStorage.setItem(FACE_KEY, JSON.stringify(now)); } catch (e) { /* private mode: not remembered */ }
+  drawFaceKit();
+  viewer.reveal(feature); // flash + name + voice, like a tap
+}
+function faceButton(img, label, pressed, onTap) {
+  const b = document.createElement('button');
+  b.setAttribute('aria-label', label);
+  b.setAttribute('aria-pressed', String(pressed));
+  if (img) { const i = document.createElement('img'); i.src = img; i.alt = ''; i.draggable = false; b.append(i); }
+  b.addEventListener('click', e => { e.stopPropagation(); onTap(); });
+  return b;
+}
+function drawFaceKit() {
+  const now = viewer?.face() || readFace(), dir = 'objects/body/face/';
+  $('facecats').replaceChildren(...Object.keys(FACE_OPTIONS).map(f => faceButton(`${dir}cat-${f}.jpg`, f, f === faceCat, () => { faceCat = f; drawFaceKit(); })));
+  $('faceopts').replaceChildren(...FACE_OPTIONS[faceCat].map(o => faceButton(`${dir}${faceCat}-${o}.jpg`, o, now[faceCat] === o, () => pickFace({ [faceCat]: o }, faceCat))));
+  const tints = faceCat === 'hair' && now.hair !== 'bald';
+  $('facetints').hidden = !tints;
+  if (tints) $('facetints').replaceChildren(...HAIR_COLORS.map(c => { const b = faceButton(null, c, now.color === c, () => pickFace({ color: c }, 'hair')); b.style.setProperty('--c', c); return b; }));
+}
+
 function setPainting(on) {
-  if (on) setGame(false);
+  if (on) { setGame(false); if (facing) setFacing(false); }
   painting = on;
   $('paint').setAttribute('aria-pressed', String(on));
   $('swatches').hidden = !on;
@@ -196,6 +237,7 @@ function showHome() {
   current = null;
   cancelSounds();
   setPainting(false);
+  setFacing(false);
   viewer?.close();
   $('credit').classList.remove('show');
   $('obj').hidden = true;
@@ -225,7 +267,9 @@ async function openObject(id) {
     $('xray').hidden = !cfg.xray; // no x-ray for this object: no eye button
     $('paint').hidden = cfg.paint === false; // no paint mode for this object (solar system)
     $('fly').hidden = !cfg.fly; // fly mode only where the object has one (solar system)
+    $('face').hidden = !cfg.face; // build a person: only the human body
     setPainting(false);
+    setFacing(false);
     viewer ??= createViewer($('stage'), { onPick: show, onProgress: setProgress, onSound: playSound });
     layers = cfg.xray?.layers?.length || 0;
     if (cfg.xray?.variant || layers) toggleXray(layers ? 0 : false); // outside first, whatever the last object showed
@@ -234,6 +278,7 @@ async function openObject(id) {
     await swReady;
     await viewer.open(id, `objects/${id}/`, cfg);
     if (current !== id) { if (!current) viewer.close(); return; }
+    if (cfg.face) viewer.setFace(readFace()); // the face the child made last time
     load.hidden = true;
     document.body.dataset.ready = id; // used by the tests in tools/
     cacheAllModels(); // opened straight on an object: the others are cached after it has shown
@@ -320,10 +365,12 @@ $('back').addEventListener('click', () => { location.hash = '#home'; });
 $('fit').addEventListener('click', () => viewer?.fitAll());
 $('xray').addEventListener('click', () => {
   setGame(false); // what can be asked changes with the inside: the round ends
+  if (facing) setFacing(false);
   toggleXray(layers ? (xray + 1) % layers : !xray);
   viewer?.setXray(xray);
 });
 $('paint').addEventListener('click', () => setPainting(!painting));
+$('face').addEventListener('click', () => { if (document.body.dataset.ready) setFacing(!facing); });
 $('fly').addEventListener('click', () => { if (document.body.dataset.ready) setFly(!flying); });
 $('game').addEventListener('click', () => { if (document.body.dataset.ready) setGame(!game); });
 $('info').addEventListener('click', () => $('credit').classList.toggle('show'));

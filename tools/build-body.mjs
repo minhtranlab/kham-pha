@@ -2,7 +2,8 @@
 //   skeleton + organs: research/body/models/body-bp3d-small.glb (BodyParts3D, © The Database Center for Life Science, CC BY 4.0;
 //   10 bone groups + 10 organs, metres, y up) – turned round to face +z, arm/hand/leg/foot bones split into left and right
 //   (a hand under its arm, a foot under its leg, so they move together), organ colours made softer (no blood red);
-//   skin: the smooth faceless mannequin made by tools/body-skin.py (no face, no genitals), simplified, one soft neutral colour.
+//   skin: the smooth mannequin made by tools/body-skin.py (no genitals; the face is added in the app, js/face.js), simplified,
+//   one soft neutral colour.
 // Node names: skin_<part>[_L|_R], bone groups (skull, jaw, spine, ribcage, shoulder, pelvis, arm_bones_L, hand_bones_L, …),
 // organs (brain, heart, lung_l, lung_r, stomach, liver, small_intestine, large_intestine, kidney_l, kidney_r).
 // Needs GT_DIR (see tools/gt.mjs). Source: BODY_SRC (read only).
@@ -78,18 +79,18 @@ for (const [name, g] of Object.entries(skin.organs || {})) {
   nodes[name] = meshNode(name, g.pos, g.nor, g.idx, lungMat);
   if (airway) { airway.setName(name + '_airway'); airway.getMesh().setName(name + '_airway'); nodes[name].addChild(airway); }
 }
-// tree: a hand under its arm, a foot under its leg (skin and bones)
-const kids = { arm_bones: 'hand_bones', leg_bones: 'foot_bones', skin_arm: 'skin_hand', skin_leg: 'skin_foot' };
+// tree: a hand under its arm, a foot under its leg (skin and bones); #18: the elbow under its arm, the knee under its leg
+const kids = { arm_bones: ['hand_bones'], leg_bones: ['foot_bones'], skin_arm: ['skin_hand', 'skin_elbow'], skin_leg: ['skin_foot', 'skin_knee'] };
 for (const [name, n] of Object.entries(nodes)) {
   const m = /^(arm_bones|leg_bones|skin_arm|skin_leg)_([LR])$/.exec(name);
-  if (/^(hand_bones|foot_bones|skin_hand|skin_foot)_[LR]$/.test(name)) continue;
+  if (/^(hand_bones|foot_bones|skin_hand|skin_foot|skin_elbow|skin_knee)_[LR]$/.test(name)) continue;
   scene.addChild(n);
-  if (m) n.addChild(nodes[kids[m[1]] + '_' + m[2]]);
+  if (m) for (const k of kids[m[1]]) n.addChild(nodes[k + '_' + m[2]]);
 }
 // ---- simplify the skin (shared borders kept), compress ------------------------------------------------------
 await MeshoptSimplifier.ready;
 for (const m of doc.getRoot().listMeshes()) if (/^(skin_|lung_[lr]$)/.test(m.getName()))
-  for (const p of m.listPrimitives()) fn.simplifyPrimitive(p, { simplifier: MeshoptSimplifier, ratio: 0.28, error: 0.0006, lockBorder: true });
+  for (const p of m.listPrimitives()) fn.simplifyPrimitive(p, { simplifier: MeshoptSimplifier, ratio: /^skin_(hand|foot)/.test(m.getName()) ? 0.14 : 0.28, error: 0.0006, lockBorder: true });
 await doc.transform(
   fn.prune({ keepAttributes: true, keepLeaves: true }),
   fn.reorder({ encoder: MeshoptEncoder }),

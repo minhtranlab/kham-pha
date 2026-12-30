@@ -10,6 +10,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { AMBER, glowLevel, createPlayer, rigFor, restOf } from './actions.js';
+import { createFace } from './face.js';
 
 const TAP_PX = 8;            // a tap = pointer moved less than this …
 const TAP_MS = 500;          // … and was released within this time
@@ -391,6 +392,11 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {}, o
     o.holder.add(o.group);
     if (!outer) o.holder.add(o.shadow);
 
+    // "face" (body, #18): hair, eyes, nose, mouth, ears made in code on the head (js/face.js) – plain parts from here on
+    if (cfg.face) {
+      const head = root.getObjectByName(cfg.face.head);
+      if (head?.isMesh) o.face = createFace(root, head, cfg.face, '#' + [].concat(head.material)[0].color.getHexString());
+    }
     root.traverse(m => {
       if (!m.isMesh) return;
       const info = classify(m, C, root);
@@ -523,7 +529,11 @@ export function createViewer(wrap, { onPick = () => {}, onProgress = () => {}, o
   let brush = null;
   const PAINT_STORE = 'khampha.paint.';
   const paintMeshes = (o, key) => { const [unit, kid] = key.split('/'); return (o.units.get(unit) || []).filter(m => !kid || m.userData.info.kid?.id === kid); };
-  const applyPaint = (o, key, color) => { for (const m of paintMeshes(o, key)) for (const mat of [].concat(m.userData.solid || m.material)) paintMaterial(mat, color); };
+  const applyPaint = (o, key, color) => {
+    for (const m of paintMeshes(o, key)) for (const mat of [].concat(m.userData.solid || m.material)) paintMaterial(mat, color);
+    // the face (#18): its skin (nose, ears, round the eyes and lips) takes the head's paint
+    if (o.face && key === o.cfg.face.paintWith) for (const m of Object.values(o.face.meshes)) for (const mat of [].concat(m.userData.solid || m.material)) if (mat.name === 'face_skin') paintMaterial(mat, color);
+  };
   const savePaint = o => { try { localStorage.setItem(PAINT_STORE + o.pid, JSON.stringify(o.paint)); } catch (e) { /* private mode: not remembered */ } };
   function loadPaint(o, pid) {
     o.pid = pid;
@@ -1226,6 +1236,25 @@ void main() {
       } else setGhost(cur, xray);
     },
     layer() { return cur?.cfg.xray?.layers ? layer : null; }, // tests: the x-ray layer shown
+    // "build a person" (#18): apply face choices {hair, eyes, nose, mouth, ears, color}; returns the choices now shown
+    setFace(choice) {
+      const f = main?.face;
+      if (!f) return null;
+      for (const ft of f.set(choice)) { // a new shape: its rest box (camera framing) is taken again
+        const m = f.meshes[ft], key = m.userData.info?.unit, u = key && main.data.get(key);
+        if (u) { u.box.makeEmpty().expandByObject(m); u.center.copy(u.box.getCenter(new THREE.Vector3())); }
+        if (sel?.objs?.includes(m)) select(null);
+      }
+      return { ...f.state };
+    },
+    face() { return main?.face ? { ...main.face.state } : null; },
+    // the camera glides to a close look at the head (face mode)
+    faceView() {
+      const h = main?.face?.holder.parent;
+      if (!h || cur !== main) return;
+      follow = null;
+      fly(viewOf(new THREE.Box3().setFromObject(h), main.cfg.face.view || { dir: [0.3, 0.06, 1], distance: 1.2 }));
+    },
     // paint mode: '#rrggbb' or 'reset' = the brush, null = back to exploring
     setBrush(c) { const was = !!brush; brush = c || null; if (was !== !!brush) select(null); }, // a new colour keeps the selection
     paintClear() { if (main) for (const o of [main, main.alt].filter(Boolean)) clearPaint(o); }, // the whole object, both sides

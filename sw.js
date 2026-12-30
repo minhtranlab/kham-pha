@@ -5,7 +5,7 @@
 // offline after the first open on wifi. A model already being downloaded is never fetched a second time.
 // FILES, MODELS and VERSION are rewritten by `node tools/update-sw.mjs` (VERSION = hash of all
 // files): any change gives a new shell cache; a model is fetched again only if its own hash changed.
-const VERSION = '006b65addd';
+const VERSION = '1acb8f6424';
 const FILES = [
   './',
   'icons/icon-180.png',
@@ -16,12 +16,37 @@ const FILES = [
   'index.html',
   'js/actions.js',
   'js/app.js',
+  'js/face.js',
   'js/game.js',
   'js/sound.js',
   'js/speech.js',
   'js/viewer.js',
   'manifest.webmanifest',
   'objects/body/config.json',
+  'objects/body/face/cat-ears.jpg',
+  'objects/body/face/cat-eyes.jpg',
+  'objects/body/face/cat-hair.jpg',
+  'objects/body/face/cat-mouth.jpg',
+  'objects/body/face/cat-nose.jpg',
+  'objects/body/face/ears-big.jpg',
+  'objects/body/face/ears-normal.jpg',
+  'objects/body/face/ears-small.jpg',
+  'objects/body/face/eyes-almond.jpg',
+  'objects/body/face/eyes-happy.jpg',
+  'objects/body/face/eyes-lashes.jpg',
+  'objects/body/face/eyes-round.jpg',
+  'objects/body/face/hair-bald.jpg',
+  'objects/body/face/hair-curly.jpg',
+  'objects/body/face/hair-long.jpg',
+  'objects/body/face/hair-ponytail.jpg',
+  'objects/body/face/hair-short.jpg',
+  'objects/body/face/mouth-big.jpg',
+  'objects/body/face/mouth-calm.jpg',
+  'objects/body/face/mouth-grin.jpg',
+  'objects/body/face/mouth-smile.jpg',
+  'objects/body/face/nose-button.jpg',
+  'objects/body/face/nose-straight.jpg',
+  'objects/body/face/nose-wide.jpg',
   'objects/body/thumb.png',
   'objects/car/config.json',
   'objects/car/thumb.png',
@@ -68,7 +93,7 @@ const FILES = [
   'vendor/three/examples/jsm/utils/BufferGeometryUtils.js',
 ];
 const MODELS = {
-  'objects/body/model.glb': 'b35a2408a6',
+  'objects/body/model.glb': '0818efe96a',
   'objects/car/model.glb': '0c236f6dc7',
   'objects/dino/model.glb': '62d0a59e30',
   'objects/dino/skeleton.glb': '372c2903b5',

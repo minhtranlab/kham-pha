@@ -5,7 +5,7 @@ Live: https://minhtranlab.github.io/kham-pha/ · Plain static files, no build st
 
 ## Files
 `index.html` (screens + styles) · `js/app.js` (navigation, flags, language) · `js/viewer.js` (shared 3D core, knows no object names) ·
-`js/actions.js` (what a tapped part does) · `js/speech.js` · `sw.js` (offline cache) · `objects/<id>/` (config.json, model.glb, thumb.png) ·
+`js/actions.js` (what a tapped part does) · `js/face.js` (body: hair, eyes, nose, mouth, ears made in code) · `js/speech.js` · `sw.js` (offline cache) · `objects/<id>/` (config.json, model.glb, thumb.png) ·
 `vendor/` (three.js r169, Nunito 900) · `tools/` (not used by the app).
 
 ## Add an object
@@ -50,6 +50,7 @@ Compress a model: `npx @gltf-transform/cli dedup in.glb a.glb && npx @gltf-trans
 - `view` is optional.
 - Travelling parts (solar system): `orbits`: `[{"node":"^earth_orbit$","period":110}]` – nodes that turn all the time about their own y axis (seconds per round). Tapping a part that travels stops them all until it is deselected (`keep`: never stops, a body turning about itself; `free`: a moon, stops only when it is the tapped one; `boost`: faster while its sub-piece is selected; `face`: turns until that node looks at the camera). The camera travels along with the body tapped last. `view` on a part may be `{"toward":"^sun$","angle":48,"up":0.28}` (seen from the lit side; `min` = size on screen that counts as already framed).
 - Look of one object: `space` `{color, stars}` (dark sky), `lights` `{environment, sun, lamp:{node,intensity}}`, `halos` (soft glare around a node), `guides` (thin lines that fade close up), `shadow:false`, `zoom` `{near,min,max,context}`, `tapPad` (px: a tap that hits nothing takes the part around the finger), `thumb` (own picture for the home tile), `shaped` on a part or child (amber in the shape of its texture: clouds, rings).
+- `face` (body, #18): `{"head": "<head mesh node>", "center": [x,y,z], "radii": [x,y,z], "paintWith": "<part id>", "view": {…}}` – js/face.js puts hair (5 styles + 5 colours), eyes (4), nose (3), mouth (4, all smiling or calm) and ears (3) on that head, fitted to its surface with rays (eyes, nose and lips are skin patches raised from the face, so they blend in). Each is one mesh `face_hair` … `face_ears` (config parts match them). The face button (smiling face, only with `face`) opens big round pictures (`objects/body/face/*.jpg`, made by `node tools/render-face.mjs`); a choice goes on at once, flashes and says the feature's name; remembered in localStorage `khampha.face`. Painting the `paintWith` part also paints the face's skin.
 - Node names: three.js removes `.` and turns spaces into `_` (`arm.003` → `arm003`), so `match` regexes use the cleaned names; clip names in `clip.clips` keep their dots.
 
 ## Offline

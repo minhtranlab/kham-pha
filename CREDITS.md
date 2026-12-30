@@ -45,8 +45,8 @@
   licensed under CC Attribution 4.0 International (https://dbarchive.biosciencedbc.jp/en/bodyparts3d, https://creativecommons.org/licenses/by/4.0/).
   Changes (`tools/build-body.mjs`): parts grouped into 10 bone groups and 9 organs, fewer triangles, turned to face the front, arm/hand/leg/foot
   bones split left/right, organ colours made softer (no blood red); the lungs' airway tree is kept inside soft lung shapes made in code.
-  The outer layer is a smooth, faceless, neutral mannequin made in code (`tools/body-skin.py`, rounded shapes fitted to the skeleton): no face,
-  no genitals; BodyParts3D's own skin is not used. `objects/body/thumb.png` is a render of this model.
+  The outer layer is a smooth, neutral mannequin made in code (`tools/body-skin.py`, rounded shapes fitted to the skeleton, hands with fingers
+  and feet with toes): no genitals; BodyParts3D's own skin is not used. Hair, eyes, nose, mouth and ears are made in code in the app (`js/face.js`). `objects/body/thumb.png` is a render of this model.
 - **Fire truck** (`objects/firetruck/model.glb`): “German Ladder Fire Truck (MAN TGA)” by **cm_dp** –
   https://sketchfab.com/3d-models/403fbe45460041c2a97031d0635634cf – **CC BY 4.0** (https://creativecommons.org/licenses/by/4.0/).
   Changed (`tools/build-firetruck.mjs`): scaled to metres, cut into named parts with a moving hierarchy (turntable, ladder sections,
