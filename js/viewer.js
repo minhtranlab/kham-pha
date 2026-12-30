@@ -930,6 +930,7 @@ void main() {
       m.userData.see ??= Array.isArray(m.material) ? m.material.map(ghostMaterial) : ghostMaterial();
       m.userData.ghost = ghost.has(id);
       m.visible = !hide.has(id);
+      for (const g of [].concat(m.userData.see)) { g.opacity = g.userData.base.op = L.opacity ?? GHOST_OPACITY; } // "opacity": a fainter shell
       const next = m.userData.ghost ? m.userData.see : m.userData.solid;
       if (m.material !== next) { emit(m, 0, null); m.material = next; o.lit.add(m); }
     }
@@ -1201,9 +1202,18 @@ void main() {
       // layered x-ray: `on` may be the layer number (0 = plain view)
       const k = typeof on === 'number' ? on : on ? 1 : 0;
       xray = k > 0;
-      if (cur?.cfg.xray?.layers && k !== layer) { select(null); onPick(null); }
+      const was = layer, L = cur?.cfg.xray?.layers;
+      if (L && k !== layer) { select(null); onPick(null); }
       layer = k;
       if (!cur) return;
+      // a layer with "view" (body organs): the camera glides to frame what that layer shows; leaving it: back home
+      if (L && k !== was) setTimeout(() => {
+        if (!cur || layer !== k) return;
+        if (L[k]?.view) {
+          const only = L[k].view.frame, box = boxOfObjs(cur.meshes.filter(m => m.visible && !m.userData.ghost && m.userData.info && (!only || only.includes(m.userData.info.part.id))));
+          if (!box.isEmpty()) { follow = null; fly(viewOf(box, L[k].view)); }
+        } else if (L[was]?.view) { follow = null; fly(homeView(cur)); }
+      }, 0);
       if (main.alt) { // swap outside ↔ inside: nothing stays selected, the camera stays
         const next = on ? main.alt : main;
         if (next === cur) return;

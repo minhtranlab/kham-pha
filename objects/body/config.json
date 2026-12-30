@@ -55,10 +55,12 @@
   ],
   "game": {"cheer": ["arm", "head"]},
   "tapPad": 10,
+  "lights": {"environment": 0.7, "sun": 1.5},
   "xray": {"layers": [
     {"hide": ["skull", "jaw", "spine", "ribs", "shoulder", "armbones", "pelvis", "legbones", "brain", "heart", "lungs", "stomach", "liver", "intestines", "kidneys"]},
     {"ghost": ["head", "neck", "chest", "tummy", "hips", "arm", "leg"], "hide": ["brain", "heart", "lungs", "stomach", "liver", "intestines", "kidneys"]},
-    {"ghost": ["head", "neck", "chest", "tummy", "hips", "arm", "leg", "skull", "jaw", "spine", "ribs", "shoulder", "armbones", "pelvis", "legbones"]}
+    {"hide": ["head", "neck", "chest", "tummy", "hips", "arm", "leg"], "ghost": ["skull", "jaw", "spine", "ribs", "shoulder", "armbones", "pelvis", "legbones"], "opacity": 0.06,
+     "view": {"dir": [0.3, 0.06, 1], "distance": 0.68, "frame": ["heart", "lungs", "liver", "stomach", "intestines"]}}
   ]},
   "view": {"dir": [0.35, 0.12, 1], "distance": 1.05, "targetY": 0.5}
 }

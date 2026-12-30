@@ -5,7 +5,7 @@
 // offline after the first open on wifi. A model already being downloaded is never fetched a second time.
 // FILES, MODELS and VERSION are rewritten by `node tools/update-sw.mjs` (VERSION = hash of all
 // files): any change gives a new shell cache; a model is fetched again only if its own hash changed.
-const VERSION = '140b3a86c8';
+const VERSION = '006b65addd';
 const FILES = [
   './',
   'icons/icon-180.png',
@@ -68,7 +68,7 @@ const FILES = [
   'vendor/three/examples/jsm/utils/BufferGeometryUtils.js',
 ];
 const MODELS = {
-  'objects/body/model.glb': '84c16084ef',
+  'objects/body/model.glb': 'b35a2408a6',
   'objects/car/model.glb': '0c236f6dc7',
   'objects/dino/model.glb': '62d0a59e30',
   'objects/dino/skeleton.glb': '372c2903b5',

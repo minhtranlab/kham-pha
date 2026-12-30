@@ -15,7 +15,9 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const SRC = process.env.BODY_SRC || join(HERE, '../../research/body/models');
 const OUT = join(HERE, '../objects/body/model.glb');
 const skin = JSON.parse(readFileSync(process.argv[2], 'utf8'));
-const SOFT = { heart: [0.8, 0.32, 0.32], liver: [0.6, 0.3, 0.24], kidney_r: [0.68, 0.36, 0.33], lung_r: [0.93, 0.62, 0.64] };
+// organ colours: clear textbook colours (#18: on the iPad the pale ones were hard to see), still soft – no blood red
+const SOFT = { heart: [0.66, 0.12, 0.14], liver: [0.42, 0.13, 0.08], kidney_r: [0.55, 0.17, 0.14], lung_r: [0.93, 0.62, 0.64],
+  brain: [0.86, 0.5, 0.56], stomach: [0.85, 0.42, 0.26], small_intestine: [0.92, 0.55, 0.38], large_intestine: [0.62, 0.34, 0.2] };
 
 const io = await makeIO();
 const doc = new core.Document();
@@ -70,7 +72,7 @@ const skinMat = doc.createMaterial('skin').setBaseColorFactor([0.66, 0.58, 0.51,
 for (const [part, g] of Object.entries(skin.parts)) nodes['skin_' + part] = meshNode('skin_' + part, g.pos, g.nor, g.idx, skinMat);
 // lungs: BodyParts3D's lung group is only the airway tree – soft lung shapes made by body-skin.py are put round it
 // (the airways stay inside, as children of their lung)
-const lungMat = doc.createMaterial('lung').setBaseColorFactor([0.84, 0.42, 0.48, 1]).setRoughnessFactor(0.6).setMetallicFactor(0);
+const lungMat = doc.createMaterial('lung').setBaseColorFactor([0.8, 0.3, 0.38, 1]).setRoughnessFactor(0.6).setMetallicFactor(0);
 for (const [name, g] of Object.entries(skin.organs || {})) {
   const airway = nodes[name];
   nodes[name] = meshNode(name, g.pos, g.nor, g.idx, lungMat);
