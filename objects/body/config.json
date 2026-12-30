@@ -8,7 +8,7 @@
      "action": {"type": "swing", "axis": "x", "hinge": {"y": "min", "z": "mid"}, "dir": "+z", "angle": 12, "times": 2, "duration": 2.4}},
     {"id": "hair", "vi": "Tóc", "en": "Hair", "match": ["^face_hair$"]},
     {"id": "eyes", "vi": "Mắt", "en": "Eyes", "paint": false, "match": ["^face_eyes$"],
-     "action": {"type": "roll", "axis": "y", "hinge": {"y": "max"}, "amount": 0.85, "up": 0.13, "hold": 0.08, "down": 0.18}},
+     "action": {"type": "roll", "axis": "y", "hinge": {"y": "max"}, "amount": 0.85, "up": 0.16, "hold": 0.12, "down": 0.22}},
     {"id": "nose", "vi": "Mũi", "en": "Nose", "match": ["^face_nose$"]},
     {"id": "mouth", "vi": "Miệng", "en": "Mouth", "paint": false, "match": ["^face_mouth$"]},
     {"id": "ears", "vi": "Tai", "en": "Ears", "match": ["^face_ears$"]},
