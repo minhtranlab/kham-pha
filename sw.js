@@ -5,7 +5,7 @@
 // offline after the first open on wifi. A model already being downloaded is never fetched a second time.
 // FILES, MODELS and VERSION are rewritten by `node tools/update-sw.mjs` (VERSION = hash of all
 // files): any change gives a new shell cache; a model is fetched again only if its own hash changed.
-const VERSION = '3e9fd3f9df';
+const VERSION = '140b3a86c8';
 const FILES = [
   './',
   'icons/icon-180.png',
@@ -27,12 +27,15 @@ const FILES = [
   'objects/car/thumb.png',
   'objects/dino/config.json',
   'objects/dino/thumb.png',
+  'objects/firetruck/config.json',
+  'objects/firetruck/thumb.png',
   'objects/rover/config.json',
   'objects/rover/thumb.png',
   'objects/shuttle/config.json',
   'objects/shuttle/thumb.png',
   'objects/solar/config.json',
   'objects/solar/thumb.png',
+  'sounds/airhorn.mp3',
   'sounds/breath.mp3',
   'sounds/celebrate.mp3',
   'sounds/correct.mp3',
@@ -41,15 +44,18 @@ const FILES = [
   'sounds/gravel.mp3',
   'sounds/heartbeat.mp3',
   'sounds/horn.mp3',
+  'sounds/hydraulic.mp3',
   'sounds/launch.mp3',
   'sounds/roar.mp3',
   'sounds/rotor.mp3',
   'sounds/separate.mp3',
   'sounds/servo.mp3',
+  'sounds/siren.mp3',
   'sounds/sounds.json',
   'sounds/step.mp3',
   'sounds/swish.mp3',
   'sounds/tick.mp3',
+  'sounds/water.mp3',
   'sounds/wiper.mp3',
   'vendor/fonts/nunito-latin-900-normal.woff2',
   'vendor/fonts/nunito-vietnamese-900-normal.woff2',
@@ -66,6 +72,7 @@ const MODELS = {
   'objects/car/model.glb': '0c236f6dc7',
   'objects/dino/model.glb': '62d0a59e30',
   'objects/dino/skeleton.glb': '372c2903b5',
+  'objects/firetruck/model.glb': '3665965159',
   'objects/rover/model.glb': '591a376df4',
   'objects/shuttle/model.glb': '2c6f0ff265',
   'objects/solar/model.glb': '282b142ba6',

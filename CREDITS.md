@@ -47,6 +47,11 @@
   bones split left/right, organ colours made softer (no blood red); the lungs' airway tree is kept inside soft lung shapes made in code.
   The outer layer is a smooth, faceless, neutral mannequin made in code (`tools/body-skin.py`, rounded shapes fitted to the skeleton): no face,
   no genitals; BodyParts3D's own skin is not used. `objects/body/thumb.png` is a render of this model.
+- **Fire truck** (`objects/firetruck/model.glb`): “German Ladder Fire Truck (MAN TGA)” by **cm_dp** –
+  https://sketchfab.com/3d-models/403fbe45460041c2a97031d0635634cf – **CC BY 4.0** (https://creativecommons.org/licenses/by/4.0/).
+  Changed (`tools/build-firetruck.mjs`): scaled to metres, cut into named parts with a moving hierarchy (turntable, ladder sections,
+  doors, roller shutters, outriggers, wheels), the town crest on the doors and the licence plate text painted over; the water cannon
+  and its water jet are made in code. App not endorsed by the author or by MAN. `objects/firetruck/thumb.png` is a render of this model.
 
 ## Sounds (`sounds/`)
 Real recordings, cut short, made mono, levels evened out (MP3). From freesound.org unless noted.
@@ -69,6 +74,10 @@ Real recordings, cut short, made mono, levels evened out (MP3). From freesound.o
 - `separate.mp3`: Space Shuttle landing gear drop, STS-132 – NASA “Historical sounds” (590327main_ringtone_landingGearDrop.mp3) –
   NASA material, not copyrighted in the US. Used for the boosters and the tank letting go (two dull thumps and air).
 - `heartbeat.mp3`: “SW002_Stethoscope_Chest_Heart_Heartbeat_Clean_At_Heart.wav” by **shapingwaves** – https://freesound.org/s/362374/ – **CC BY 4.0** (https://creativecommons.org/licenses/by/4.0/). A 4.3 s cut, low rumble filtered.
+- `siren.mp3`: “German firetruck emergency doctor car siren.mp3” by EveryT – https://freesound.org/s/627182/ – CC0. A real German two-tone siren recorded in the street.
+- `airhorn.mp3`: “air horn close and loud.WAV” by goose278 – https://freesound.org/s/174819/ – CC0. One blast of a truck's air horn.
+- `hydraulic.mp3`: “FR- Truck Hydraulics pump.wav” by **Dan_AudioFile** – https://freesound.org/s/610061/ – **CC BY 4.0** (https://creativecommons.org/licenses/by/4.0/). 2.5 s of a truck crane's hydraulic pump starting up.
+- `water.mp3`: “S21-27 Fire hose.wav” by craigsmith – https://freesound.org/s/675571/ – CC0. 4 s of a fire hose spraying.
 - `breath.mp3`: “Slow Breathing Woman.wav” by helenavelikaja – https://freesound.org/people/helenavelikaja/sounds/485402/ – CC0. One slow breath, made louder.
 
 ## Code and fonts

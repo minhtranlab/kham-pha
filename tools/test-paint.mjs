@@ -45,6 +45,7 @@ const PLAN = [
   { obj: 'car', parts: [['body', 4], ['hood', 6], ['door', 5], ['wheel', 2], ['windshield', 3]], kid: ['wheel', 'rim', 8], glass: 'windshield' },
   { obj: 'rover', parts: [['body', 0], ['wheel', 4], ['mast', 2], ['arm', 7]], kid: ['helicopter', 'solar', 3] },
   { obj: 'dino', parts: [['back', 3], ['skin', 3], ['horns', 2], ['frill', 5], ['tail', 0], ['belly', 4]], kid: ['frontleg', 'toes', 8] },
+  { obj: 'firetruck', parts: [['body', 4], ['cab', 2], ['door', 5], ['ladder', 3], ['locker', 6]], kid: ['wheel', 'rim', 8], glass: null },
   { obj: 'dino', inside: true, parts: [['skull', 7], ['ribs', 1], ['backbone', 4], ['tail', 5]], kid: ['horns', 'nose', 0] },
 ];
 const ONLY = arg('--only'); // e.g. car

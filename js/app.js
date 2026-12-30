@@ -6,7 +6,7 @@ import { initSound, play as playSound, preload as preloadSounds, soundsOf, cance
 
 // Objects on the home screen, in order. A new object = folder objects/<id>/ + its id here
 // (then run `node tools/update-sw.mjs` so it is cached for offline use).
-const OBJECTS = ['car', 'rover', 'dino', 'solar', 'shuttle', 'body'];
+const OBJECTS = ['car', 'rover', 'dino', 'solar', 'shuttle', 'body', 'firetruck'];
 // Parent lock: only these objects are released for the child. Every other object (and every new one, by default)
 // shows a dimmed tile with a small lock; the parent code opens it for this visit only (back home = locked again).
 // To release an object, add its id here.

@@ -25,7 +25,7 @@ export function question(part, lang) {
 }
 
 export function createGame({ viewer, cfg, lang, ask, show, playSound, onEnd }) {
-  let n = 0, target = null, misses = 0, asked = [], timer = 0, busy = false, over = false;
+  let n = 0, target = null, misses = 0, asked = [], timer = 0, busy = false, over = false, refit = false, waits = 0;
   const log = []; // for tools/: what happened, in order
 
   const later = (fn, ms) => { clearTimeout(timer); timer = setTimeout(fn, ms); };
@@ -34,7 +34,14 @@ export function createGame({ viewer, cfg, lang, ask, show, playSound, onEnd }) {
     busy = false;
     if (over) return;
     if (n >= ROUND) return cheer();
+    // a long movement of the last answer (a ladder going up and down) ends before the next question (at most ~10 s)
+    if (viewer.moving?.() && waits < 25) { waits++; busy = true; later(next, 400); return; }
+    waits = 0;
     const all = viewer.gameParts();
+    // the last answer left the camera close up or far out (a raised ladder): with few parts in view, glide back to
+    // the whole object first and ask from there
+    if (all.length < 3 && !refit && viewer.fitAll) { refit = true; busy = true; viewer.fitAll(); later(next, 1500); return; }
+    refit = false;
     let pool = all.filter(id => !asked.includes(id) && id !== target);
     if (!pool.length) pool = all.filter(id => id !== target);
     if (!pool.length) pool = all;

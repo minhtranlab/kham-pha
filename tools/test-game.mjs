@@ -41,7 +41,7 @@ const other = (page, not) => page.evaluate(([not]) => {
   return null;
 }, [not]);
 
-const PLAN = [['car'], ['rover'], ['dino'], ['dino', true], ['solar'], ['shuttle'], ['body']];
+const PLAN = [['car'], ['rover'], ['dino'], ['dino', true], ['solar'], ['shuttle'], ['body'], ['firetruck']];
 const ONLY = arg('--only');
 const shots = [];
 for (const [obj, inside] of PLAN.filter(([o, i]) => !ONLY || ONLY === o + (i ? '-inside' : ''))) {
@@ -64,8 +64,8 @@ for (const [obj, inside] of PLAN.filter(([o, i]) => !ONLY || ONLY === o + (i ? '
     if (inside) { await page.click('#xray'); await sleep(300); while (await V(page, 'fading')) await sleep(100); }
     const btn = await page.evaluate(() => { const b = document.getElementById('game'); return { shown: !b.hidden && b.offsetWidth > 0, text: b.innerText.trim() }; });
     check(`${name} [${lang}]: game button shown, no text`, btn.shown && !btn.text);
+    await sounds(page); await spoken(page); // cleared before the click: on a slow machine the first question may come before the click returns
     await page.click('#game');
-    await sounds(page); await spoken(page);
     const steps = ['right', 'wrong-right', 'wrong-wrong', 'right', 'right'];
     let qok = 0, rightOk = 0, wrongOk = 0, shownOk = 0, textOk = true;
     for (let q = 1; q <= 5; q++) {
@@ -76,7 +76,7 @@ for (const [obj, inside] of PLAN.filter(([o, i]) => !ONLY || ONLY === o + (i ? '
       const want = lang === 'vi' ? `${part.say?.vi || part.vi} ở đâu?` : null;
       const okQ = p.text === part[lang] && p.ask && said.length >= 1 && said[said.length - 1].endsWith(lang === 'vi' ? '|vi-VN' : '|en-US')
         && (lang === 'vi' ? said[said.length - 1].startsWith(want) : /^Where (is|are) /.test(said[said.length - 1]));
-      if (okQ) qok++;
+      if (okQ) qok++; else console.log('   question state', JSON.stringify({ q, target: g.target, p, said }));
       if (q === 1) {
         const txt = await page.evaluate(() => document.body.innerText.replace(/\s+/g, ' ').trim());
         textOk = txt === p.text;
@@ -88,11 +88,12 @@ for (const [obj, inside] of PLAN.filter(([o, i]) => !ONLY || ONLY === o + (i ? '
         const o = await other(page, g.target);
         if (!o) { check(`${name}: another part to tap wrongly`, false); continue; }
         await page.evaluate(() => KhamPha.sounds.splice(0));
+        const moving0 = await V(page, 'moving'); // a long movement of the last right answer (a ladder) may still run
         await page.mouse.click(o.x, o.y); await sleep(500);
         const sel = await V(page, 'selected'), hint = await V(page, 'lastHint'), moving = await V(page, 'moving');
         await sleep(1200);
         const snd = (await sounds(page)).filter(n => n !== 'correct' || false), said2 = await spoken(page);
-        if (!sel && snd.length === 0 && hint === g.target && moving === 0 && said2.length === 1) wrongOk++;
+        if (!sel && snd.length === 0 && hint === g.target && moving <= moving0 && said2.length === 1) wrongOk++;
         else console.log('   wrong-tap state', JSON.stringify({ sel, snd, hint, moving, said2 }));
         await sleep(1500);
         if (step === 'wrong-wrong') {

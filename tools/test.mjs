@@ -200,6 +200,7 @@ if (run('names')) {
         // first tap on the part, then a second tap on its sub-piece within the SAME unit
         await setXray(page, false);
         await fit(page);
+        await settle(page); // a long movement of the first tap (a ladder) must be over before aiming again
         const first = await tapPart(page, p.id);
         await sleep(1000);
         await settle(page); // a door must have closed again before aiming at its handle
@@ -289,6 +290,19 @@ const MOVES = {
     { id: 'bay', type: 'open (both cargo bay doors)', at: 1.6, minMoving: 2 },
     { id: 'heat', type: 'pulse (glows like re-entry)', at: 0.5, light: 'orb_heat' },
   ],
+  firetruck: [ // #17
+    { id: 'ladder', type: 'open + move + turn: ladder up, sections out, turntable turns, all back', at: 3.6, minMoving: 6 },
+    { id: 'cannon', type: 'flame (water jet) + ladder up', at: 2.6, minMoving: 3 },
+    { id: 'turntable', type: 'turn (+ ladder up a little)', at: 2.6, minMoving: 3 },
+    { id: 'fan', type: 'spin (smoke fan)', at: 1.0 },
+    { id: 'outrigger', type: 'move: 4 outriggers out, legs down', at: 1.9, minMoving: 5 },
+    { id: 'locker', type: 'roll (roller shutter up)', at: 1.5 },
+    { id: 'door', type: 'open', at: 1.4 },
+    { id: 'mirror', type: 'fold', at: 0.8 },
+    { id: 'wheel', type: 'spin (all 4 wheel sets)', at: 0.9, minMoving: 4 },
+    { id: 'siren', type: 'blink (blue)', at: 0, light: 'beacon' },
+    { id: 'headlight', type: 'lightOn', at: 1.0, light: 'headlight_' },
+  ],
   'dino/inside': [
     { id: 'skull', type: 'clip (roar)', at: 3.6 },
     { id: 'beak', type: 'swing (jaw)', at: 0.4 },
@@ -353,7 +367,7 @@ if (run('moves')) {
     await V(page, 'speed', [1]);
     await sleep(300);
     check('tap again during a movement: it keeps going and still ends at rest',
-      d2?.label === cfg.parts.find(p => p.id === a.id).vi && (!list[1] || w) && during >= before && (await V(page, 'restError')) < 1e-6, `running ${before} → ${during}`);
+      [cfg.parts.find(p => p.id === a.id), ...(cfg.parts.find(p => p.id === a.id).children || [])].some(p => p.vi === d2?.label) && (!list[1] || w) && during >= before && (await V(page, 'restError')) < 1e-6, `running ${before} → ${during}`);
   }
   await context.close();
 }
@@ -511,7 +525,7 @@ if (run('camera') && GLIDE) {
     const f = await V(page, 'framing');
     const t0 = Date.now();
     const img = await grab(page);
-    const ok = f && Math.abs(f.x) <= 0.5 && Math.abs(f.y) <= 0.5 && f.size >= 0.15;
+    const ok = f && Math.abs(f.x) <= 0.5 && Math.abs(f.y) <= 0.5 && f.size >= ((p.view?.min ?? 0) >= 9 ? 0.01 : 0.15); // "min": 9 = a wide view on purpose (a ladder going up, a water jet)
     results.framing.push({ id: p.id, view: r.view, xray: r.xray, preset: !!p.view, moved, ...f });
     check(`camera: ${p.id} → part centred and big enough after the glide`, ok,
       `${p.view ? 'preset' : 'auto'}${r.xray ? ', x-ray' : ''}, centre ${f?.x},${f?.y}, size ${f?.size}${moved ? '' : ', no move (already framed)'}`);

@@ -15,5 +15,9 @@
   "launch": {"file": "launch.mp3"},
   "separate": {"file": "separate.mp3"},
   "heartbeat": {"file": "heartbeat.mp3"},
-  "breath": {"file": "breath.mp3"}
+  "breath": {"file": "breath.mp3"},
+  "siren": {"file": "siren.mp3", "gain": 0.85},
+  "airhorn": {"file": "airhorn.mp3", "gain": 0.85},
+  "hydraulic": {"file": "hydraulic.mp3", "gain": 0.8},
+  "water": {"file": "water.mp3"}
 }

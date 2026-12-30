@@ -62,9 +62,16 @@ const PLAN = [
   ['shuttle', false, 'booster', null, 'separate', [0.15]],
   ['shuttle', false, 'tank', null, 'separate', [0.15]],
   ['shuttle', false, 'body', null, 'launch', [0]],
+  ['firetruck', false, 'siren', null, 'siren', [0]],
+  ['firetruck', false, 'cab', null, 'airhorn', [0]],
+  ['firetruck', false, 'ladder', null, 'hydraulic', [0, 2.7, 5.4]],
+  ['firetruck', false, 'cannon', null, 'water', [1.5]],
+  ['firetruck', false, 'outrigger', null, 'hydraulic', [0]],
+  ['firetruck', false, 'turntable', null, 'hydraulic', [0]],
+  ['firetruck', false, 'door', null, 'door', [3.15]],
 ];
 // #16 body: heart and lungs are tested in tools/test-body.mjs (they sit in x-ray layers)
-const ONLY = arg('--only'); // car | rover | dino | dino+ | solar | shuttle
+const ONLY = arg('--only'); // car | rover | dino | dino+ | solar | shuttle | firetruck
 const groups = [...new Set(PLAN.map(p => p[0] + (p[1] ? '+' : '')))].filter(g => !ONLY || g === ONLY);
 for (const g of groups) {
   const [obj, inside] = [g.replace('+', ''), g.endsWith('+')];

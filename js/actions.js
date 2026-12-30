@@ -33,6 +33,9 @@
 //                                       mirrored way (x of the offset and the angle flipped)
 //   beat  {amount:0.1, times:4, period:1, at}  swells by `amount` (×1.1) about its own centre (or `at`) and back,
 //                                       `times` times: a heart beating, lungs breathing (amount < 0: squeezes)
+//   roll  {axis:"y", hinge:{y:"max"}, amount:0.9, up:1, hold:2.5, down:1}  shrinks along `axis` towards its hinge
+//                                       side by `amount` (×0.1 left), waits, comes back: a roller shutter rolling up.
+//                                       The unit's nodes must not be turned against the model (axis = a model axis)
 //   flame {duration:3, nodes}           the `nodes` (flames, scale ≈ 0 at rest) grow, flicker and die down
 //   group {}                            nothing itself: only its "sub" movements play
 //   (a part's "dim": 0…1 makes its lights look off at rest, so switching on is clearly visible)
@@ -289,6 +292,10 @@ export function createPlayer(units) {
       if (a.mirror) off.x *= u.rig?.sign ?? 1;
       dur = up + hold + down;
       f = t => { const e = envelope(t, up, hold, down); return { rot: rot(t, ang * e), ...shift(off.clone().multiplyScalar(e)) }; };
+    } else if (type === 'roll') {
+      const up = a.up ?? 1, hold = a.hold ?? 2.5, down = a.down ?? 1, amount = a.amount ?? 0.9;
+      dur = up + hold + down;
+      f = t => ({ scale: u.rig ? nodes.map(n2 => ({ n: n2, order: 0, point: u.rig.pivot, axis: u.rig.axis, scale: 1 - amount * envelope(t, up, hold, down) })) : [] });
     } else if (type === 'beat') {
       const n = a.times ?? 4, period = a.period ?? 1, amount = a.amount ?? 0.1;
       dur = n * period;
@@ -397,6 +404,15 @@ export function createPlayer(units) {
     for (const o of ops) {
       if (o.prop) { n[o.prop].fromArray(o.value); continue; } // clip: the animation's own value
       if (o.off) { n.position.add(ax.copy(o.off).applyMatrix3(m3.setFromMatrix4(r.parentInv))); continue; }
+      if (o.scale && o.axis) { // roll: along one axis about a point
+        p.copy(o.point).applyMatrix4(r.parentInv);
+        ax.copy(o.point).add(o.axis).applyMatrix4(r.parentInv).sub(p).normalize();
+        const d = n.position.clone().sub(p);
+        n.position.copy(p).add(d.addScaledVector(ax, d.dot(ax) * (o.scale - 1)));
+        const loc = ax.clone().applyQuaternion(n.quaternion.clone().invert()), k = ['x', 'y', 'z'].reduce((b, c) => (Math.abs(loc[c]) > Math.abs(loc[b]) ? c : b), 'x');
+        n.scale[k] *= o.scale;
+        continue;
+      }
       if (o.scale) { p.copy(o.point).applyMatrix4(r.parentInv); n.position.sub(p).multiplyScalar(o.scale).add(p); n.scale.multiplyScalar(o.scale); continue; } // beat: about a point
       p.copy(o.point).applyMatrix4(r.parentInv);                                   // pivot in parent space
       ax.copy(o.point).add(o.axis).applyMatrix4(r.parentInv).sub(p).normalize();   // axis in parent space
