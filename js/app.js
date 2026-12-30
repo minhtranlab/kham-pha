@@ -7,6 +7,14 @@ import { initSound, play as playSound, preload as preloadSounds, soundsOf, cance
 // Objects on the home screen, in order. A new object = folder objects/<id>/ + its id here
 // (then run `node tools/update-sw.mjs` so it is cached for offline use).
 const OBJECTS = ['car', 'rover', 'dino', 'solar', 'shuttle', 'body'];
+// Parent lock: only these objects are released for the child. Every other object (and every new one, by default)
+// shows a dimmed tile with a small lock; the parent code opens it for this visit only (back home = locked again).
+// To release an object, add its id here.
+const OPEN = ['car', 'rover', 'dino', 'solar'];
+const PARENT_HASH = '03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4'; // SHA-256 of the parent code
+const TEST_KEY = 'khampha.parentHash'; // tools/ (tests) put PARENT_HASH here: every object open without the keypad
+const passed = new Set(); // locked objects the code opened during this visit
+const isLocked = id => !OPEN.includes(id) && !passed.has(id) && localStorage.getItem(TEST_KEY) !== PARENT_HASH;
 
 const LANG_KEY = 'khampha.lang';
 const SW_WAIT_MS = 6000;
@@ -181,6 +189,7 @@ function setProgress(f) {
 }
 
 function showHome() {
+  passed.clear(); // back home: opened locked objects are locked again
   setGame(false);
   flying = false;
   $('fly').setAttribute('aria-pressed', 'false');
@@ -235,7 +244,42 @@ async function openObject(id) {
 
 function route() {
   const id = location.hash.slice(1);
+  if (OBJECTS.includes(id) && isLocked(id)) { showHome(); openPin(id); return; }
   if (OBJECTS.includes(id)) openObject(id); else showHome();
+}
+
+// --- parent keypad: lock icon, 4 dots, digits 0–9 + delete; no words, no sound -------------------------------
+let pinFor = null, pinDigits = '';
+async function sha256(text) {
+  const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+function drawPin() { [...$('pindots').children].forEach((d, i) => d.classList.toggle('on', i < pinDigits.length)); }
+function openPin(id) { pinFor = id; pinDigits = ''; drawPin(); $('pin').hidden = false; }
+function closePin() { pinFor = null; pinDigits = ''; $('pin').hidden = true; }
+async function pinKey(k) {
+  if (!pinFor) return;
+  if (k === 'del') pinDigits = pinDigits.slice(0, -1);
+  else if (pinDigits.length < 4) pinDigits += k;
+  drawPin();
+  if (pinDigits.length < 4) return;
+  const id = pinFor, ok = crypto.subtle && (await sha256(pinDigits)) === PARENT_HASH;
+  if (ok) { passed.add(id); closePin(); if (location.hash === '#' + id) route(); else location.hash = '#' + id; return; }
+  const dots = $('pindots'); // wrong: the dots shake and clear
+  dots.classList.remove('shake'); void dots.offsetWidth; dots.classList.add('shake');
+  setTimeout(() => { pinDigits = ''; drawPin(); }, 450);
+}
+function buildPin() {
+  const keys = $('pinkeys');
+  for (const k of ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'del']) {
+    const b = document.createElement('button');
+    if (!k) { b.style.visibility = 'hidden'; b.tabIndex = -1; }
+    else if (k === 'del') { b.dataset.k = 'del'; b.setAttribute('aria-label', '⌫'); b.innerHTML = '<svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M10 6h13a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H10l-7-8z"/><path d="m13.5 10.5 7 7m0-7-7 7"/></svg>'; }
+    else { b.dataset.k = k; b.textContent = k; }
+    if (k) b.addEventListener('click', e => { e.stopPropagation(); pinKey(k); });
+    keys.append(b);
+  }
+  $('pin').addEventListener('click', e => { if (e.target === $('pin')) closePin(); }); // tap outside: close
 }
 
 function buildHome() {
@@ -249,12 +293,21 @@ function buildHome() {
     img.alt = '';
     img.draggable = false;
     b.append(img);
-    b.addEventListener('click', () => { location.hash = '#' + id; });
+    if (!OPEN.includes(id)) {
+      b.classList.toggle('locked', isLocked(id));
+      const lock = document.createElement('span');
+      lock.className = 'lock';
+      lock.hidden = !isLocked(id);
+      lock.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg>';
+      b.append(lock);
+    }
+    b.addEventListener('click', () => { if (isLocked(id)) openPin(id); else location.hash = '#' + id; });
     grid.append(b);
   }
 }
 
 buildHome();
+buildPin();
 buildSwatches();
 setLang(lang);
 initSpeech();

@@ -31,9 +31,28 @@ button:focus-visible{outline:3px solid var(--hi);outline-offset:3px}
 #home{display:grid;place-items:center;padding:max(24px,env(safe-area-inset-top)) max(24px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(24px,env(safe-area-inset-left))}
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,min(42vw,420px)));gap:clamp(16px,4vw,40px)}
 .grid:has(>:only-child){grid-template-columns:minmax(0,min(82vw,600px))}
-.tile{aspect-ratio:4/3;border-radius:36px;background:var(--tile);box-shadow:var(--sh);display:grid;place-items:center;transition:transform .15s}
+/* the home screen scrolls (finger drag) when the tiles do not fit; 5+ objects: 3 columns in landscape */
+#home{overflow-x:hidden;overflow-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y;overscroll-behavior:contain;place-items:unset;justify-content:center;align-content:safe center}
+@media (min-aspect-ratio:1/1){.grid:has(>:nth-child(5)){grid-template-columns:repeat(3,minmax(0,min(28vw,360px)))}}
+.tile{position:relative;aspect-ratio:4/3;min-height:0;overflow:hidden;border-radius:36px;background:var(--tile);box-shadow:var(--sh);display:grid;place-items:center;transition:transform .15s}
 .tile:active{transform:scale(.96)}
-.tile img{width:96%;height:auto;pointer-events:none;animation:float 3.4s ease-in-out infinite}
+/* parent lock (#17 add-on): a locked object stays visible, dimmed, with a small lock; the parent code opens it once */
+.tile.locked img{opacity:.38;filter:grayscale(.55);animation:none}
+.tile .lock{position:absolute;right:14px;top:14px;width:40px;height:40px;border-radius:20px;background:var(--btn);box-shadow:var(--sh);display:grid;place-items:center;color:var(--ink)}
+.tile .lock svg{width:22px;height:22px}
+#pin{position:fixed;inset:0;z-index:50;display:grid;place-items:center;background:rgba(20,22,26,.45);touch-action:none}
+#pin[hidden]{display:none}
+#pin .card{background:var(--btn);color:var(--ink);border-radius:32px;box-shadow:var(--sh);padding:22px 26px 26px;display:grid;justify-items:center;gap:16px}
+#pin .card>svg{width:34px;height:34px}
+#pin .dots{display:flex;gap:16px}#pin .dots i{width:16px;height:16px;border-radius:50%;box-shadow:inset 0 0 0 2px currentColor;opacity:.75}
+#pin .dots i.on{background:currentColor;opacity:1}
+#pin .dots.shake{animation:shake .45s}
+@keyframes shake{20%,60%{transform:translateX(-10px)}40%,80%{transform:translateX(10px)}}
+#pin .keys{display:grid;grid-template-columns:repeat(3,64px);gap:12px}
+#pin .keys button{height:64px;border-radius:32px;background:var(--tile);box-shadow:inset 0 0 0 2px rgba(127,127,127,.35);font:900 28px Nunito,system-ui,sans-serif;color:var(--ink);display:grid;place-items:center}
+#pin .keys button:active{background:var(--hi);color:#1d1f22}
+#pin .keys button svg{width:28px;height:28px}
+.tile img{position:absolute;left:2%;top:4%;width:96%;height:92%;object-fit:contain;pointer-events:none;animation:float 3.4s ease-in-out infinite}
 .tile:nth-child(2) img{animation-delay:-.9s}.tile:nth-child(3) img{animation-delay:-1.8s}.tile:nth-child(4) img{animation-delay:-2.6s}
 @keyframes float{50%{transform:translateY(-12px)}}
 
@@ -79,6 +98,14 @@ button:focus-visible{outline:3px solid var(--hi);outline-offset:3px}
 <body>
 
 <main class="screen" id="home"><div class="grid" id="grid"></div></main>
+
+<div id="pin" hidden>
+  <div class="card" role="dialog" aria-label="Mã phụ huynh">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg>
+    <div class="dots" id="pindots"><i></i><i></i><i></i><i></i></div>
+    <div class="keys" id="pinkeys"></div>
+  </div>
+</div>
 
 <section class="screen" id="obj" hidden>
   <div id="stage"></div>
