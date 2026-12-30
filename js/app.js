@@ -6,7 +6,7 @@ import { initSound, play as playSound, preload as preloadSounds, soundsOf, cance
 
 // Objects on the home screen, in order. A new object = folder objects/<id>/ + its id here
 // (then run `node tools/update-sw.mjs` so it is cached for offline use).
-const OBJECTS = ['car', 'rover', 'dino', 'solar', 'shuttle'];
+const OBJECTS = ['car', 'rover', 'dino', 'solar', 'shuttle', 'body'];
 
 const LANG_KEY = 'khampha.lang';
 const SW_WAIT_MS = 6000;
@@ -122,9 +122,12 @@ function setFly(on) {
   viewer?.setFly(on);
 }
 
+// layered x-ray (body: skin → skeleton → organs): xray is then the layer number, 0 = plain view
+let layers = 0;
 function toggleXray(on) {
   xray = on;
-  $('xray').setAttribute('aria-pressed', String(on));
+  $('xray').setAttribute('aria-pressed', String(!!on));
+  $('xray').dataset.layer = typeof on === 'number' ? on : on ? 1 : 0;
 }
 
 function setPainting(on) {
@@ -215,7 +218,9 @@ async function openObject(id) {
     $('fly').hidden = !cfg.fly; // fly mode only where the object has one (solar system)
     setPainting(false);
     viewer ??= createViewer($('stage'), { onPick: show, onProgress: setProgress, onSound: playSound });
-    if (cfg.xray?.variant) toggleXray(false); // outside first, whatever the last object showed
+    layers = cfg.xray?.layers?.length || 0;
+    if (cfg.xray?.variant || layers) toggleXray(layers ? 0 : false); // outside first, whatever the last object showed
+    else if (typeof xray === 'number') toggleXray(xray > 0);
     viewer.setXray(xray);
     await swReady;
     await viewer.open(id, `objects/${id}/`, cfg);
@@ -262,7 +267,7 @@ $('back').addEventListener('click', () => { location.hash = '#home'; });
 $('fit').addEventListener('click', () => viewer?.fitAll());
 $('xray').addEventListener('click', () => {
   setGame(false); // what can be asked changes with the inside: the round ends
-  toggleXray(!xray);
+  toggleXray(layers ? (xray + 1) % layers : !xray);
   viewer?.setXray(xray);
 });
 $('paint').addEventListener('click', () => setPainting(!painting));

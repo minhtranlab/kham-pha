@@ -31,6 +31,8 @@
 //                                       units) while turning `angle` about its own centre, waits, comes back
 //                                       (a booster falling away); mirror:true – a unit left of the centre goes the
 //                                       mirrored way (x of the offset and the angle flipped)
+//   beat  {amount:0.1, times:4, period:1, at}  swells by `amount` (×1.1) about its own centre (or `at`) and back,
+//                                       `times` times: a heart beating, lungs breathing (amount < 0: squeezes)
 //   flame {duration:3, nodes}           the `nodes` (flames, scale ≈ 0 at rest) grow, flicker and die down
 //   group {}                            nothing itself: only its "sub" movements play
 //   (a part's "dim": 0…1 makes its lights look off at rest, so switching on is clearly visible)
@@ -287,6 +289,12 @@ export function createPlayer(units) {
       if (a.mirror) off.x *= u.rig?.sign ?? 1;
       dur = up + hold + down;
       f = t => { const e = envelope(t, up, hold, down); return { rot: rot(t, ang * e), ...shift(off.clone().multiplyScalar(e)) }; };
+    } else if (type === 'beat') {
+      const n = a.times ?? 4, period = a.period ?? 1, amount = a.amount ?? 0.1;
+      dur = n * period;
+      // a quick swell and a slower fall each period (a heartbeat's "lub"), or an even swell for slow breaths
+      const shape = x => (a.even ? (1 - Math.cos(2 * Math.PI * x)) / 2 : x < 0.3 ? Math.sin(Math.PI / 2 * x / 0.3) : Math.cos(Math.PI / 2 * (x - 0.3) / 0.7) ** 2);
+      f = t => ({ scale: nodes.map(n2 => ({ n: n2, order: 0, point: u.rig?.pivot || u.center, scale: 1 + amount * shape((t % period) / period) })) });
     } else if (type === 'flame') {
       dur = a.duration ?? 3;
       f = t => {
@@ -389,6 +397,7 @@ export function createPlayer(units) {
     for (const o of ops) {
       if (o.prop) { n[o.prop].fromArray(o.value); continue; } // clip: the animation's own value
       if (o.off) { n.position.add(ax.copy(o.off).applyMatrix3(m3.setFromMatrix4(r.parentInv))); continue; }
+      if (o.scale) { p.copy(o.point).applyMatrix4(r.parentInv); n.position.sub(p).multiplyScalar(o.scale).add(p); n.scale.multiplyScalar(o.scale); continue; } // beat: about a point
       p.copy(o.point).applyMatrix4(r.parentInv);                                   // pivot in parent space
       ax.copy(o.point).add(o.axis).applyMatrix4(r.parentInv).sub(p).normalize();   // axis in parent space
       q.setFromAxisAngle(ax, o.angle);
@@ -411,9 +420,9 @@ export function createPlayer(units) {
         const t = (now - m.t0) / 1000;
         if (t < 0) continue; // delayed: not started yet
         const r = m.f(t);
-        for (const o of [...(r.set || []), ...(r.rot || []), ...(r.shift || [])]) {
+        for (const o of [...(r.set || []), ...(r.scale || []), ...(r.rot || []), ...(r.shift || [])]) {
           if (!ops.has(o.n)) ops.set(o.n, []);
-          ops.get(o.n).push(o.prop ? { ...o, order: -1 } : o.off ? { off: o.off, order: 2 } : o);
+          ops.get(o.n).push(o.prop ? { ...o, order: -1 } : o.off ? { off: o.off, order: 2 } : o.scale ? { ...o, order: 0.5 } : o);
         }
         if (r.morph != null) for (const { m: mesh, i } of m.u.rig.morphs) shapes.set(mesh, [i, r.morph]);
         if (r.light) for (const mesh of m.u.meshes) {

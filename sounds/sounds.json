@@ -13,5 +13,7 @@
   "correct": {"file": "correct.mp3"},
   "celebrate": {"file": "celebrate.mp3"},
   "launch": {"file": "launch.mp3"},
-  "separate": {"file": "separate.mp3"}
+  "separate": {"file": "separate.mp3"},
+  "heartbeat": {"file": "heartbeat.mp3"},
+  "breath": {"file": "breath.mp3"}
 }

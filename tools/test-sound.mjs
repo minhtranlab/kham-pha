@@ -63,6 +63,7 @@ const PLAN = [
   ['shuttle', false, 'tank', null, 'separate', [0.15]],
   ['shuttle', false, 'body', null, 'launch', [0]],
 ];
+// #16 body: heart and lungs are tested in tools/test-body.mjs (they sit in x-ray layers)
 const ONLY = arg('--only'); // car | rover | dino | dino+ | solar | shuttle
 const groups = [...new Set(PLAN.map(p => p[0] + (p[1] ? '+' : '')))].filter(g => !ONLY || g === ONLY);
 for (const g of groups) {

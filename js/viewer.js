@@ -918,7 +918,25 @@ void main() {
     if (s) { s.t0 = performance.now(); s.glow = cur.cfg.flash !== false; }
   }
 
+  // "xray": {"layers": [{"ghost": [part ids], "hide": [part ids]}, …]} – the eye button steps through these layers
+  // (the first is the plain view): every part is solid, see-through (taps pass through it) or hidden.
+  let layer = 0;
+  function setLayer(o, k) {
+    const L = o.cfg.xray.layers[k] || {}, ghost = new Set(L.ghost || []), hide = new Set(L.hide || []);
+    for (const m of o.meshes) {
+      const id = m.userData.info?.part.id;
+      if (!id) continue;
+      m.userData.solid ??= m.material;
+      m.userData.see ??= Array.isArray(m.material) ? m.material.map(ghostMaterial) : ghostMaterial();
+      m.userData.ghost = ghost.has(id);
+      m.visible = !hide.has(id);
+      const next = m.userData.ghost ? m.userData.see : m.userData.solid;
+      if (m.material !== next) { emit(m, 0, null); m.material = next; o.lit.add(m); }
+    }
+  }
+
   function setGhost(o, on) {
+    if (o.cfg.xray?.layers) return setLayer(o, layer);
     for (const m of o.meshes) {
       if (!m.userData.ghost || o.alt) continue;
       m.userData.solid ??= m.material;
@@ -1180,7 +1198,11 @@ void main() {
       renderer.setAnimationLoop(null);
     },
     setXray(on) {
-      xray = on;
+      // layered x-ray: `on` may be the layer number (0 = plain view)
+      const k = typeof on === 'number' ? on : on ? 1 : 0;
+      xray = k > 0;
+      if (cur?.cfg.xray?.layers && k !== layer) { select(null); onPick(null); }
+      layer = k;
       if (!cur) return;
       if (main.alt) { // swap outside ↔ inside: nothing stays selected, the camera stays
         const next = on ? main.alt : main;
@@ -1191,8 +1213,9 @@ void main() {
         cur.lit = new Set();
         cur = next;
         showSide(main, on, true);
-      } else setGhost(cur, on);
+      } else setGhost(cur, xray);
     },
+    layer() { return cur?.cfg.xray?.layers ? layer : null; }, // tests: the x-ray layer shown
     // paint mode: '#rrggbb' or 'reset' = the brush, null = back to exploring
     setBrush(c) { const was = !!brush; brush = c || null; if (was !== !!brush) select(null); }, // a new colour keeps the selection
     paintClear() { if (main) for (const o of [main, main.alt].filter(Boolean)) clearPaint(o); }, // the whole object, both sides

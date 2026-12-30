@@ -41,7 +41,7 @@ const other = (page, not) => page.evaluate(([not]) => {
   return null;
 }, [not]);
 
-const PLAN = [['car'], ['rover'], ['dino'], ['dino', true], ['solar'], ['shuttle']];
+const PLAN = [['car'], ['rover'], ['dino'], ['dino', true], ['solar'], ['shuttle'], ['body']];
 const ONLY = arg('--only');
 const shots = [];
 for (const [obj, inside] of PLAN.filter(([o, i]) => !ONLY || ONLY === o + (i ? '-inside' : ''))) {

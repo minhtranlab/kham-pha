@@ -41,6 +41,13 @@
   Discovery's paint (US flag, “Discovery”, NASA insignia) is the real orbiter's, kept as scanned; no logo was added.
   Neither NASA nor the Smithsonian endorses this app. `objects/shuttle/thumb.png` is a render of this model.
 
+- **Human body** (`objects/body/model.glb`): skeleton and organs from **BodyParts3D**, © The Database Center for Life Science
+  licensed under CC Attribution 4.0 International (https://dbarchive.biosciencedbc.jp/en/bodyparts3d, https://creativecommons.org/licenses/by/4.0/).
+  Changes (`tools/build-body.mjs`): parts grouped into 10 bone groups and 9 organs, fewer triangles, turned to face the front, arm/hand/leg/foot
+  bones split left/right, organ colours made softer (no blood red); the lungs' airway tree is kept inside soft lung shapes made in code.
+  The outer layer is a smooth, faceless, neutral mannequin made in code (`tools/body-skin.py`, rounded shapes fitted to the skeleton): no face,
+  no genitals; BodyParts3D's own skin is not used. `objects/body/thumb.png` is a render of this model.
+
 ## Sounds (`sounds/`)
 Real recordings, cut short, made mono, levels evened out (MP3). From freesound.org unless noted.
 - `horn.mp3`: “Car Horn Mercury Marquis.mp3” by DigPro120 – https://freesound.org/people/DigPro120/sounds/558842/ – CC0.
@@ -61,6 +68,8 @@ Real recordings, cut short, made mono, levels evened out (MP3). From freesound.o
   (https://www.nasa.gov/historical-sounds/, file 590189main_ringtone_131_launchNats.mp3) – NASA material, not copyrighted in the US.
 - `separate.mp3`: Space Shuttle landing gear drop, STS-132 – NASA “Historical sounds” (590327main_ringtone_landingGearDrop.mp3) –
   NASA material, not copyrighted in the US. Used for the boosters and the tank letting go (two dull thumps and air).
+- `heartbeat.mp3`: “SW002_Stethoscope_Chest_Heart_Heartbeat_Clean_At_Heart.wav” by **shapingwaves** – https://freesound.org/s/362374/ – **CC BY 4.0** (https://creativecommons.org/licenses/by/4.0/). A 4.3 s cut, low rumble filtered.
+- `breath.mp3`: “Slow Breathing Woman.wav” by helenavelikaja – https://freesound.org/people/helenavelikaja/sounds/485402/ – CC0. One slow breath, made louder.
 
 ## Code and fonts
 - **three.js** r169 (`vendor/three/`), MIT licence – see `vendor/three/LICENSE`.

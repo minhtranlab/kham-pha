@@ -14,7 +14,7 @@ export const core = await imp('@gltf-transform/core');
 export const ext = await imp('@gltf-transform/extensions');
 export const fn = await imp('@gltf-transform/functions');
 const mo = await imp('meshoptimizer');
-export const { MeshoptDecoder, MeshoptEncoder } = mo.default?.MeshoptDecoder ? mo.default : mo;
+export const { MeshoptDecoder, MeshoptEncoder, MeshoptSimplifier } = mo.default?.MeshoptDecoder ? mo.default : mo;
 export const sharp = (await imp('sharp')).default;
 const draco3d = (await imp('draco3dgltf')).default;
 
